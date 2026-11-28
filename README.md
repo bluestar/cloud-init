@@ -165,8 +165,6 @@ The script sends:
   exists.
 - Postfix steps are skipped: postfix was not installed or the `postfix` command
   is not available in `PATH`.
-- SSH/firewalld access rules are incomplete: confirm DNS resolution for
-  `oclondon5.bluestar.cloud` with `dig +short oclondon5.bluestar.cloud`.
 
 ## License
 
