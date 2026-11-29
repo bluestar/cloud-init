@@ -1,0 +1,15 @@
+#!/bin/bash
+# test stub: a stateful fake of hostnamectl; the state lives in $HC_STATE
+# (files "hostname" and "chassis"), changes are recorded in $STUB_LOG
+state="${HC_STATE:?}"
+case "$1" in
+    --static) cat "$state/hostname" 2> /dev/null || true ;;
+    status)
+        echo "   Static hostname: $(cat "$state/hostname" 2> /dev/null || true)"
+        chassis="$(cat "$state/chassis" 2> /dev/null || true)"
+        [ -z "$chassis" ] || echo "           Chassis: $chassis"
+        ;;
+    set-hostname) echo "hostnamectl $*" >> "${STUB_LOG:?}"; echo "$2" > "$state/hostname" ;;
+    set-chassis) echo "hostnamectl $*" >> "${STUB_LOG:?}"; echo "$2" > "$state/chassis" ;;
+    *) exit 1 ;;
+esac

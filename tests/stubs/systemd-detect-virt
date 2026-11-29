@@ -1,4 +1,12 @@
 #!/bin/bash
-# test stub: prints FAKE_VIRT (default: none, like bare metal)
-echo "${FAKE_VIRT:-none}"
-[ "${FAKE_VIRT:-none}" != none ]
+# test stub: FAKE_VIRT is the detected virtualisation (default: none, like
+# bare metal); docker, lxc and podman count as containers for --container
+virt="${FAKE_VIRT:-none}"
+if [ "${1:-}" = "--container" ] || [ "${1:-}" = "-c" ]; then
+    case "$virt" in
+        docker | lxc | podman | systemd-nspawn) echo "$virt"; exit 0 ;;
+        *) echo none; exit 1 ;;
+    esac
+fi
+echo "$virt"
+[ "$virt" != none ]

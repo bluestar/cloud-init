@@ -23,6 +23,7 @@ The modules currently perform these tasks:
 
 | Module | Purpose |
 | --- | --- |
+| `modules/init-hostname.sh` | Runs first. Sets the FQDN from the `FQDN` variable (or an already fully qualified static hostname), sets the chassis (`server`/`vm`), keeps the name across reboots on images running distribution cloud-init, and maintains the host's `/etc/hosts` lines (see [Hostname](#hostname)). Skipped when there is no FQDN. |
 | `modules/init-yum.sh` | Initializes hosts with `yum`: installs EPEL, updates packages, and installs common tools plus postfix/mail packages. |
 | `modules/init-dnf.sh` | Initializes hosts with `dnf`: installs EPEL, updates packages, installs common tools, and handles AlmaLinux mail package differences. |
 | `modules/init-apt.sh` | Initializes hosts with `apt`: refreshes package lists, installs common diagnostic and administration tools, and installs postfix/mailutils (preseeded for local-only delivery). |
@@ -86,6 +87,16 @@ Both approaches require root privileges. If you are not already root, use
 curl -fsSL https://raw.githubusercontent.com/bluestar/cloud-init/main/cloud-boot.sh | sudo bash
 ```
 
+To set the hostname, pass the fully qualified name in the `FQDN` environment
+variable (it is inherited by every module):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/bluestar/cloud-init/main/cloud-boot.sh | sudo FQDN=newhost1.bluestar.cloud bash
+```
+
+Without `FQDN`, `init-hostname` keeps a hostname that is already fully
+qualified and is otherwise skipped; a domain is never guessed.
+
 ## Manual Usage
 
 Clone or copy the repository, then run the main script:
@@ -110,6 +121,10 @@ directly.
 
 Review these before running the scripts on a production system:
 
+- `init-hostname.sh` changes the hostname and chassis, rewrites the lines of
+  `/etc/hosts` that name the host (a copy of the original is kept in
+  `/etc/hosts.bak`) and, where `/etc/cloud` exists, writes
+  `/etc/cloud/cloud.cfg.d/99-bluestar-hostname.cfg`.
 - Package modules perform system package updates.
 - `init-ssh.sh` may remove DSA/ECDSA host keys and root RSA/DSA client keys.
 - `init-access.sh` clears `~mikhail/.ssh/authorized_keys` before writing the
@@ -177,7 +192,7 @@ The script sends:
 
 Unit tests for the modules live in `tests/` and use
 [bats](https://github.com/bats-core/bats-core). External commands (`postfix`,
-`systemctl`, `newaliases`, `uname -n`, `smartctl`, `systemd-detect-virt`, `dmesg`)
+`systemctl`, `newaliases`, `uname -n`, `smartctl`, `systemd-detect-virt`, `dmesg`, `hostnamectl`, `ip`)
 are replaced by stubs in `tests/stubs/`; `smartctl` answers with the JSON files in
 `tests/fixtures/`. `jq` must be installed.
 
@@ -193,6 +208,35 @@ tests` directly fails on purpose. The sandbox also presents a plain Linux
 `/proc/version`, so it works on WSL. GitHub Actions
 (`.github/workflows/CI.yml`) runs it on Ubuntu 26.04 and on AlmaLinux 10
 minimal (in a container) for every pull request.
+
+## Hostname
+
+`init-hostname.sh` is the first module, because later ones use the hostname.
+
+- **FQDN**: the `FQDN` environment variable, else the current static hostname
+  when it contains a dot, else the module is skipped (exit 254). The value
+  must be lowercase RFC 1123 labels with at least one dot (at most 253
+  characters), otherwise the module exits 1.
+- **Hostname**: `hostnamectl set-hostname` when it differs. When `/etc/cloud`
+  exists, `/etc/cloud/cloud.cfg.d/99-bluestar-hostname.cfg` sets
+  `preserve_hostname: true`, so vendor images do not reset the name on boot.
+- **Chassis**: `server` on bare metal, `vm` on virtual machines, set only when
+  it differs. In a container it is left unchanged.
+- **`/etc/hosts`**: one `<ip> <fqdn> <short>` line for the primary IPv4 address
+  (`ip -4 route get 1.1.1.1`, `src` field) and one for the primary global IPv6
+  address when there is one. Private (NAT) addresses are fine. On all
+  other lines, loopback ones included, the new and the previous FQDN and short
+  names are removed (a line left without names is dropped, so Debian style
+  `127.0.1.1` lines for the host disappear), while the address, other aliases
+  and the standard loopback aliases (`localhost`, `ip6-localhost`, ...) stay. Those aliases are rejected as host names. `/etc/hosts.bak` is written before the first change, and
+  nothing is written when the file is already correct. If `/etc/hosts` is a
+  symlink it is written through when the target is a writable regular file;
+  a dangling link or a target under `/run`, `/proc`, `/tmp` or `/dev/shm`
+  (lost on reboot) is left unchanged with a warning. When cloud-init has
+  `manage_etc_hosts` enabled, the module warns and sets it to `false` in the
+  same `99-bluestar-hostname.cfg`.
+
+A second run changes nothing and exits 0.
 
 ## Hardware Check
 

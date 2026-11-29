@@ -1,0 +1,9 @@
+#!/bin/bash
+# test stub: `ip -4|-6 route get X` answers from FAKE_IP4 / FAKE_IP6; unset
+# means no route
+case "$1" in
+    -4) addr="${FAKE_IP4:-}" ;;
+    -6) addr="${FAKE_IP6:-}" ;;
+esac
+[ -n "$addr" ] || { echo "RTNETLINK answers: Network is unreachable" >&2; exit 2; }
+echo "$3 via 10.0.0.1 dev eth0 src $addr uid 0"
