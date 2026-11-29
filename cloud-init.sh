@@ -30,7 +30,7 @@ github=https://raw.githubusercontent.com/bluestar/cloud-init/main
 mkdir -pv modules
 
 # modules are executed in this order
-modules="init-yum init-dnf init-apt init-zypper init-ssh init-python init-timezone init-hardware init-access init-postfix"
+modules="init-hostname init-yum init-dnf init-apt init-zypper init-ssh init-python init-timezone init-hardware init-access init-postfix"
 
 # --fail makes curl error out on HTTP errors instead of saving the
 # error page and executing it as a script
