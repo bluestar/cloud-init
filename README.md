@@ -197,7 +197,7 @@ minimal (in a container) for every pull request.
 ## Hardware Check
 
 `init-hardware.sh` runs only on physical hardware: when `systemd-detect-virt`
-reports anything other than `none` (VMs, containers) the module is skipped
+reports anything other than `none` (VMs, containers), or is not available, the module is skipped
 (exit 254) and installs nothing. Otherwise it:
 
 - installs `smartmontools` and enables `smartd`, which mails `root` when a disk

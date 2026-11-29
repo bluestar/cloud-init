@@ -37,6 +37,16 @@ setup() {
     [ ! -s "$STUB_LOG" ]
 }
 
+@test "skips when systemd-detect-virt is not available" {
+    # a PATH with the stubs but without a real systemd-detect-virt
+    mkdir "$BATS_TEST_TMPDIR/bin"
+    for t in bash grep jq cat dirname readlink; do ln -s "$(command -v "$t")" "$BATS_TEST_TMPDIR/bin/$t"; done
+    PATH="$BATS_TEST_TMPDIR/bin" run /usr/bin/env bash "$MODULE"
+    [ "$status" -eq 254 ]
+    [[ "$output" == *"systemd-detect-virt not found"* ]]
+    [ ! -e "$REPORT" ]
+}
+
 @test "healthy SATA and NVMe disks: table, report, smartd enabled, exit 0" {
     run bash "$MODULE"
     [ "$status" -eq 0 ]

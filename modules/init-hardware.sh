@@ -23,11 +23,13 @@ max_nvme_percentage_used=80
 report=/opt/cloud-init/hardware.json
 
 # systemd-detect-virt prints "none" on bare metal and exits 1; anything else
-# is a VM or a container. When it is missing, assume physical hardware.
-virt="none"
-if [ -x "$(command -v systemd-detect-virt)" ]; then
-    virt="$(systemd-detect-virt || true)"
+# is a VM or a container. Without it (minimal container images, hosts without
+# systemd) we cannot tell, and smartd needs systemd anyway, so skip.
+if [ ! -x "$(command -v systemd-detect-virt)" ]; then
+    echo "systemd-detect-virt not found, cannot confirm physical hardware, disk checks skipped"
+    exit 254
 fi
+virt="$(systemd-detect-virt || true)"
 if [ "$virt" != "none" ]; then
     echo "virtualisation detected (${virt}), disk checks skipped"
     exit 254
