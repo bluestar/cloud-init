@@ -228,7 +228,10 @@ minimal (in a container) for every pull request.
   non-loopback lines naming the FQDN or short name lose those names, Debian
   style `127.0.1.1` lines for the host are replaced, and loopback lines stay
   as they are. `/etc/hosts.bak` is written before the first change, and
-  nothing is written when the file is already correct. When cloud-init has
+  nothing is written when the file is already correct. If `/etc/hosts` is a
+  symlink it is written through when the target is a writable regular file;
+  a dangling link or a target under `/run`, `/proc`, `/tmp` or `/dev/shm`
+  (lost on reboot) is left unchanged with a warning. When cloud-init has
   `manage_etc_hosts` enabled, the module warns and sets it to `false` in the
   same `99-bluestar-hostname.cfg`.
 

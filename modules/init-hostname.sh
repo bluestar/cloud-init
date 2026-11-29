@@ -105,6 +105,26 @@ fi
 route_src() {
     ip "$1" route get "$2" 2> /dev/null | sed -n 's/.* src \([^ ]*\).*/\1/p' | head -n 1
 }
+# /etc/hosts may be a symlink; writing through it is fine when the target is a
+# regular, writable file on persistent storage. Otherwise the change would be
+# lost on reboot or land somewhere unexpected, so leave the file alone.
+hosts_usable() {
+    local target
+    [ -L "$1" ] || return 0
+    target="$(readlink -f "$1" || true)"
+    echo "${1} is a symlink to ${target:-nowhere}"
+    case "$target" in
+        "" | /run/* | /proc/* | /tmp/* | /dev/shm/*)
+            echo "WARNING: ${1} points to a missing or non-persistent location, left unchanged" >&2
+            return 1
+            ;;
+    esac
+    if [ ! -f "$target" ] || [ ! -w "$target" ]; then
+        echo "WARNING: ${1} points to ${target}, which is not a writable regular file, left unchanged" >&2
+        return 1
+    fi
+}
+
 ip4=""
 ip6=""
 if [ -x "$(command -v ip)" ]; then
@@ -114,6 +134,8 @@ if [ -x "$(command -v ip)" ]; then
 fi
 if [ -z "$ip4" ] && [ -z "$ip6" ]; then
     echo "WARNING: no primary address found in the routing table, /etc/hosts left unchanged" >&2
+elif ! hosts_usable /etc/hosts; then
+    : # warned above, nothing to change
 else
     hosts=/etc/hosts
     [ -e "$hosts" ] || touch "$hosts"

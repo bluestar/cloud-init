@@ -145,6 +145,38 @@ HOSTS
     [[ "$output" == *"no primary address"* ]]
 }
 
+@test "/etc/hosts as a symlink to a regular file is written through" {
+    mv /etc/hosts /etc/hosts.real
+    ln -s hosts.real /etc/hosts
+    FQDN=h1.bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"is a symlink to /etc/hosts.real"* ]]
+    [ -L /etc/hosts ]
+    grep -qx '10.0.0.5 h1.bluestar.test h1' /etc/hosts.real
+}
+
+@test "/etc/hosts as a symlink into /run is left unchanged" {
+    mkdir -p /run
+    printf '127.0.0.1 localhost\n' > /run/hosts
+    rm /etc/hosts
+    ln -s /run/hosts /etc/hosts
+    FQDN=h1.bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"non-persistent"* ]]
+    [ "$(hostname_now)" = h1.bluestar.test ]
+    diff /run/hosts <(printf '127.0.0.1 localhost\n')
+    [ ! -e /etc/hosts.bak ]
+}
+
+@test "a dangling /etc/hosts symlink is left alone" {
+    rm /etc/hosts
+    ln -s /etc/nowhere /etc/hosts
+    FQDN=h1.bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    [ ! -e /etc/nowhere ]
+    [[ "$output" == *"left unchanged"* ]]
+}
+
 @test "/etc/cloud exists: preserve_hostname is written" {
     mkdir -p /etc/cloud/cloud.cfg.d
     FQDN=h1.bluestar.test run bash "$MODULE"
