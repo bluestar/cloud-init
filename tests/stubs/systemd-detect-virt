@@ -1,0 +1,4 @@
+#!/bin/bash
+# test stub: prints FAKE_VIRT (default: none, like bare metal)
+echo "${FAKE_VIRT:-none}"
+[ "${FAKE_VIRT:-none}" != none ]

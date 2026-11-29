@@ -30,6 +30,7 @@ The modules currently perform these tasks:
 | `modules/init-ssh.sh` | Reviews SSH host keys, creates RSA and Ed25519 host keys when missing, removes DSA/ECDSA host keys, reloads `sshd` when host keys changed, creates a root Ed25519 client key when missing, and verifies the root key loads into a temporary `ssh-agent`. |
 | `modules/init-python.sh` | Installs Python packages appropriate to the detected package manager and installs `pip` from the distro packages, falling back to the PyPA bootstrap script. |
 | `modules/init-timezone.sh` | Uses `ipgeolocation.io` and `jq` to detect timezone by public IP and points `/etc/localtime` at the matching zoneinfo file. Requires an API key via the `IPGEOLOCATION_API_KEY` environment variable or an interactive prompt; without a key the module reports itself as skipped. |
+| `modules/init-hardware.sh` | On physical servers only (skipped on VMs and containers): installs and enables `smartmontools`, checks the SMART health of every disk, prints a table with warnings and writes `/opt/cloud-init/hardware.json` (see [Hardware check](#hardware-check)). |
 | `modules/init-access.sh` | Creates/configures the `mikhail` user, adds SSH authorized keys, creates user SSH keys, updates sudo access, and optionally restricts/allows SSH access from `oclondon5.bluestar.cloud`. |
 | `modules/init-postfix.sh` | Enables postfix when available, forwards root mail to the address from `ROOT_EMAIL` (default derived from the hostname, see [Root mail forwarding](#root-mail-forwarding)), and rebuilds aliases. |
 
@@ -121,6 +122,8 @@ Review these before running the scripts on a production system:
   `/etc/localtime.bak` before creating a symlink.
 - `init-python.sh` pipes the PyPA `get-pip.py` script into the installed Python
   interpreter.
+- `init-hardware.sh` installs `smartmontools`, enables the `smartd` service and
+  writes `/opt/cloud-init/hardware.json` (only on physical hardware).
 - `init-postfix.sh` rewrites (or adds) the `root:` alias in `/etc/aliases`; the
   destination comes from `ROOT_EMAIL` or the hostname.
 
@@ -174,7 +177,9 @@ The script sends:
 
 Unit tests for the modules live in `tests/` and use
 [bats](https://github.com/bats-core/bats-core). External commands (`postfix`,
-`systemctl`, `newaliases`, `uname -n`) are replaced by stubs in `tests/stubs/`.
+`systemctl`, `newaliases`, `uname -n`, `smartctl`, `systemd-detect-virt`, `dmesg`)
+are replaced by stubs in `tests/stubs/`; `smartctl` answers with the JSON files in
+`tests/fixtures/`. `jq` must be installed.
 
 ```bash
 tests/run.sh
@@ -188,6 +193,28 @@ tests` directly fails on purpose. The sandbox also presents a plain Linux
 `/proc/version`, so it works on WSL. GitHub Actions
 (`.github/workflows/CI.yml`) runs it on Ubuntu 26.04 and on AlmaLinux 10
 minimal (in a container) for every pull request.
+
+## Hardware Check
+
+`init-hardware.sh` runs only on physical hardware: when `systemd-detect-virt`
+reports anything other than `none` (VMs, containers) the module is skipped
+(exit 254) and installs nothing. Otherwise it:
+
+- installs `smartmontools` and enables `smartd`, which mails `root` when a disk
+  degrades (forwarded by `init-postfix.sh`);
+- reads every disk found by `smartctl --scan-open` (SATA, SAS, NVMe) with `jq`
+  and prints a table: model, serial, size, interface, health, power-on hours
+  and power cycles; reallocated, pending and uncorrectable sectors (ATA) and
+  wear, media errors and critical warning (NVMe) go to the report;
+- summarises the `SATA link up` speeds from `dmesg`;
+- writes the same data to `/opt/cloud-init/hardware.json` (mode 0644), for the
+  future enrolment callback.
+
+Warnings (shown, not failures): reallocated, pending or uncorrectable sectors,
+NVMe wear of 80% or more, more than 40 000 power-on hours, a SATA link below
+6.0 Gbps. The module exits 1 when a disk reports failing overall health, an
+NVMe `critical_warning` is non-zero, or smartmontools cannot be installed. It
+needs `jq`, which the package manager modules install, so it runs after them.
 
 ## Repository Layout
 

@@ -1,0 +1,2 @@
+{"device":{"name":"/dev/nvme0","type":"nvme","protocol":"NVMe"},"model_name":"WD Black SN850","serial_number":"N1XYZ","user_capacity":{"bytes":500107862016},"smart_status":{"passed":true},"power_on_time":{"hours":900},"power_cycle_count":20,
+"nvme_smart_health_information_log":{"critical_warning":0,"percentage_used":3,"media_errors":0,"power_cycles":20,"power_on_hours":900}}

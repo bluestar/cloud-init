@@ -1,0 +1,3 @@
+#!/bin/bash
+# test stub: kernel log lines from FAKE_DMESG
+printf '%s' "${FAKE_DMESG:-}"

@@ -1,0 +1,2 @@
+{"device":{"name":"/dev/sda","type":"sat","protocol":"ATA"},"model_name":"Old Disk","serial_number":"S9BAD","user_capacity":{"bytes":2000398934016},"smart_status":{"passed":false},"power_on_time":{"hours":45000},"power_cycle_count":900,
+"ata_smart_attributes":{"table":[{"id":5,"raw":{"value":8}},{"id":197,"raw":{"value":2}},{"id":198,"raw":{"value":1}}]}}
