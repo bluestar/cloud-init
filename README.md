@@ -177,18 +177,17 @@ Unit tests for the modules live in `tests/` and use
 `systemctl`, `newaliases`, `uname -n`) are replaced by stubs in `tests/stubs/`.
 
 ```bash
-tests/run.sh      # inside a bubblewrap sandbox (recommended)
-bats tests        # without the sandbox
+tests/run.sh
 ```
 
-`tests/run.sh` runs bats in a `bwrap` sandbox where `/etc` is an empty tmpfs,
-there is no network or home directory and the repository is read-only, so the
-host's real configuration is not visible and the tests use a sandbox-local
-`/etc/aliases`. It also presents a plain Linux `/proc/version`, so it works on
-WSL. Without the sandbox, `/etc/aliases` is replaced by a temporary file via
-`ALIASES_FILE`, and the tests skip themselves on WSL because the modules refuse
-to run there. GitHub Actions (`.github/workflows/tests.yml`) runs the sandboxed tests on
-Ubuntu 26.04 and on AlmaLinux 10 minimal (in a container) for every pull request.
+The tests must run in a `bwrap` sandbox (install `bubblewrap`), which
+`tests/run.sh` sets up: `/etc` is an empty tmpfs, there is no network or home
+directory and the repository is read-only, so the host's real configuration is
+not visible and the tests use a sandbox-local `/etc/aliases`. Running `bats
+tests` directly fails on purpose. The sandbox also presents a plain Linux
+`/proc/version`, so it works on WSL. GitHub Actions
+(`.github/workflows/tests.yml`) runs it on Ubuntu 26.04 and on AlmaLinux 10
+minimal (in a container) for every pull request.
 
 ## Repository Layout
 

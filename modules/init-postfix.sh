@@ -55,7 +55,7 @@ systemctl start postfix
 
 # replace (or uncomment) the root: line, or append it when missing; the value
 # is passed through the environment so that /, & and \ need no escaping
-aliases="${ALIASES_FILE:-/etc/aliases}"
+aliases=/etc/aliases
 [ -e "$aliases" ] || touch "$aliases"
 new_aliases="$(mktemp)"
 trap 'rm -f "$new_aliases"' EXIT

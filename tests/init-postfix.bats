@@ -1,23 +1,18 @@
 #!/usr/bin/env bats
 # Tests for modules/init-postfix.sh. postfix, systemctl, newaliases and
-# `uname -n` are replaced by stubs from tests/stubs; /etc/aliases by a temp file.
+# `uname -n` are replaced by stubs from tests/stubs.
 
-# Inside the bwrap sandbox (tests/run.sh) /etc is an empty tmpfs and the real
-# /etc/aliases is used. Without it, a temp file is used via ALIASES_FILE.
+# The tests must run inside the bwrap sandbox (tests/run.sh): the module
+# writes the real /etc/aliases, which there is an empty tmpfs.
 setup() {
-    if [ -z "${SANDBOXED:-}" ] && { [ -n "${WSL_DISTRO_NAME:-}" ] || grep -qi microsoft /proc/version 2> /dev/null; }; then
-        skip "the module refuses to run under WSL; use tests/run.sh (bwrap) or CI"
+    if [ -z "${SANDBOXED:-}" ]; then
+        echo "run the tests with tests/run.sh: they must not touch the host's /etc" >&2
+        return 1
     fi
+    ALIASES=/etc/aliases
     REPO="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
     MODULE="${MODULE:-$REPO/modules/init-postfix.sh}"
     export STUB_LOG="$BATS_TEST_TMPDIR/stub.log"
-    if [ -n "${SANDBOXED:-}" ]; then
-        ALIASES=/etc/aliases
-        unset ALIASES_FILE
-    else
-        ALIASES="$BATS_TEST_TMPDIR/aliases"
-        export ALIASES_FILE="$ALIASES"
-    fi
     : > "$STUB_LOG"
     printf 'mailer-daemon: postmaster\n#root: nobody\n' > "$ALIASES"
     export PATH="$REPO/tests/stubs:$PATH"
@@ -25,7 +20,6 @@ setup() {
 }
 
 @test "sandbox: host configuration is not visible" {
-    [ -n "${SANDBOXED:-}" ] || skip "only inside tests/run.sh"
     [ ! -e /etc/passwd ]
     [ ! -e /etc/ssh ]
     [ ! -e /etc/postfix ]

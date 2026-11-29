@@ -5,14 +5,14 @@
 #
 #   tests/run.sh [bats arguments]      (default: tests/)
 #
-# Without bwrap, run `bats tests` directly (needs the ALIASES_FILE override).
+# The tests refuse to run outside this sandbox.
 
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 if ! command -v bwrap > /dev/null; then
-    echo "bwrap not found: install bubblewrap, or run 'bats tests' without the sandbox" >&2
+    echo "bwrap not found: install bubblewrap" >&2
     exit 1
 fi
 if ! bats_bin="$(readlink -f "$(command -v bats)")"; then
