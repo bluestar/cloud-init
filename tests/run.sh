@@ -1,6 +1,7 @@
 #!/bin/bash
 # Runs the bats tests inside a bubblewrap sandbox so that the host's real
-# configuration files are not visible at all: /etc is an empty tmpfs, there is
+# configuration files are not visible at all: /etc and /opt (where the hardware
+# report is written) are empty tmpfs mounts, there is
 # no network, no home directory and the repository is mounted read-only.
 #
 #   tests/run.sh [bats arguments]      (default: tests/)
@@ -34,7 +35,7 @@ args=(
     --symlink usr/lib /lib --symlink usr/lib64 /lib64
     --proc /proc --dev /dev
     --ro-bind "$tmp/proc-version" /proc/version
-    --tmpfs /tmp --tmpfs /etc
+    --tmpfs /tmp --tmpfs /etc --tmpfs /opt
     --ro-bind "$repo" /repo --chdir /repo
     --setenv PATH /usr/local/bin:/usr/bin:/bin
     --setenv HOME /tmp --setenv SANDBOXED 1

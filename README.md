@@ -186,7 +186,7 @@ tests/run.sh
 ```
 
 The tests must run in a `bwrap` sandbox (install `bubblewrap`), which
-`tests/run.sh` sets up: `/etc` is an empty tmpfs, there is no network or home
+`tests/run.sh` sets up: `/etc` and `/opt` are empty tmpfs mounts, there is no network or home
 directory and the repository is read-only, so the host's real configuration is
 not visible and the tests use a sandbox-local `/etc/aliases`. Running `bats
 tests` directly fails on purpose. The sandbox also presents a plain Linux
