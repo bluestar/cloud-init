@@ -2,21 +2,45 @@
 # Tests for modules/init-postfix.sh. postfix, systemctl, newaliases and
 # hostname are replaced by stubs from tests/stubs; /etc/aliases by a temp file.
 
+# Inside the bwrap sandbox (tests/run.sh) /etc is an empty tmpfs and the real
+# /etc/aliases is used. Without it, a temp file is used via ALIASES_FILE.
 setup() {
-    if [ -n "${WSL_DISTRO_NAME:-}" ] || grep -qi microsoft /proc/version 2> /dev/null; then
-        skip "the module refuses to run under WSL; these tests run on CI"
+    if [ -z "${SANDBOXED:-}" ] && { [ -n "${WSL_DISTRO_NAME:-}" ] || grep -qi microsoft /proc/version 2> /dev/null; }; then
+        skip "the module refuses to run under WSL; use tests/run.sh (bwrap) or CI"
     fi
     REPO="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
     MODULE="${MODULE:-$REPO/modules/init-postfix.sh}"
     export STUB_LOG="$BATS_TEST_TMPDIR/stub.log"
-    export ALIASES_FILE="$BATS_TEST_TMPDIR/aliases"
+    if [ -n "${SANDBOXED:-}" ]; then
+        ALIASES=/etc/aliases
+        unset ALIASES_FILE
+    else
+        ALIASES="$BATS_TEST_TMPDIR/aliases"
+        export ALIASES_FILE="$ALIASES"
+    fi
     : > "$STUB_LOG"
-    printf 'mailer-daemon: postmaster\n#root: nobody\n' > "$ALIASES_FILE"
+    printf 'mailer-daemon: postmaster\n#root: nobody\n' > "$ALIASES"
     export PATH="$REPO/tests/stubs:$PATH"
     unset ROOT_EMAIL WSL_DISTRO_NAME
 }
 
-root_line() { grep '^root:' "$ALIASES_FILE"; }
+@test "sandbox: host configuration is not visible" {
+    [ -n "${SANDBOXED:-}" ] || skip "only inside tests/run.sh"
+    [ ! -e /etc/passwd ]
+    [ ! -e /etc/ssh ]
+    [ ! -e /etc/postfix ]
+    [ ! -e /root ]
+    [ ! -e /home ]
+}
+
+@test "refuses to run under WSL" {
+    WSL_DISTRO_NAME=Ubuntu run bash "$MODULE"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"WSL detected"* ]]
+    ! grep -q systemctl "$STUB_LOG"
+}
+
+root_line() { grep '^root:' "$ALIASES"; }
 
 @test "derives support@<domain> from the hostname" {
     FAKE_HOST=server1.bluestar.test run bash "$MODULE"
@@ -37,7 +61,7 @@ root_line() { grep '^root:' "$ALIASES_FILE"; }
         [ "$status" -eq 1 ]
         [[ "$output" == *ROOT_EMAIL* ]]
     done
-    [ "$(cat "$ALIASES_FILE")" = "$(printf 'mailer-daemon: postmaster\n#root: nobody')" ]
+    [ "$(cat "$ALIASES")" = "$(printf 'mailer-daemon: postmaster\n#root: nobody')" ]
     ! grep -q systemctl "$STUB_LOG"
 }
 
@@ -59,7 +83,7 @@ root_line() { grep '^root:' "$ALIASES_FILE"; }
         ROOT_EMAIL="$value" FAKE_HOST=server1.bluestar.test run bash "$MODULE"
         [ "$status" -eq 1 ] || { echo "accepted: '$value'"; return 1; }
     done
-    [ "$(cat "$ALIASES_FILE")" = "$(printf 'mailer-daemon: postmaster\n#root: nobody')" ]
+    [ "$(cat "$ALIASES")" = "$(printf 'mailer-daemon: postmaster\n#root: nobody')" ]
     ! grep -q systemctl "$STUB_LOG"
 }
 
@@ -70,26 +94,26 @@ root_line() { grep '^root:' "$ALIASES_FILE"; }
 }
 
 @test "adds the root: line when missing" {
-    printf 'mailer-daemon: postmaster' > "$ALIASES_FILE"
+    printf 'mailer-daemon: postmaster' > "$ALIASES"
     ROOT_EMAIL=ops@bluestar.test run bash "$MODULE"
     [ "$status" -eq 0 ]
     [ "$(root_line)" = "root: ops@bluestar.test" ]
-    grep -q '^mailer-daemon: postmaster$' "$ALIASES_FILE"
+    grep -q '^mailer-daemon: postmaster$' "$ALIASES"
 }
 
 @test "replaces an existing root: line" {
-    printf 'root: old@bluestar.test\n' > "$ALIASES_FILE"
+    printf 'root: old@bluestar.test\n' > "$ALIASES"
     ROOT_EMAIL=ops@bluestar.test run bash "$MODULE"
-    [ "$(grep -c '^root:' "$ALIASES_FILE")" -eq 1 ]
+    [ "$(grep -c '^root:' "$ALIASES")" -eq 1 ]
     [ "$(root_line)" = "root: ops@bluestar.test" ]
 }
 
 @test "a second run with the same value changes nothing" {
     ROOT_EMAIL=ops@bluestar.test run bash "$MODULE"
-    cp "$ALIASES_FILE" "$BATS_TEST_TMPDIR/before"
+    cp "$ALIASES" "$BATS_TEST_TMPDIR/before"
     ROOT_EMAIL=ops@bluestar.test run bash "$MODULE"
     [ "$status" -eq 0 ]
-    cmp "$ALIASES_FILE" "$BATS_TEST_TMPDIR/before"
+    cmp "$ALIASES" "$BATS_TEST_TMPDIR/before"
     [[ "$output" == *"already up to date"* ]]
 }
 

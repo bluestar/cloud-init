@@ -25,8 +25,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Install bats
-        run: sudo apt-get update && sudo apt-get install -y bats
+      - name: Install bats and bubblewrap
+        run: sudo apt-get update && sudo apt-get install -y bats bubblewrap
 
-      - name: Run tests
+      # Ubuntu runners restrict unprivileged user namespaces via AppArmor,
+      # which bubblewrap needs
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Run tests in the bwrap sandbox
+        run: tests/run.sh
+
+      - name: Run tests without the sandbox
         run: bats tests

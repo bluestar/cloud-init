@@ -173,16 +173,21 @@ The script sends:
 
 Unit tests for the modules live in `tests/` and use
 [bats](https://github.com/bats-core/bats-core). External commands (`postfix`,
-`systemctl`, `newaliases`, `hostname`) are replaced by stubs in `tests/stubs/`,
-and `/etc/aliases` by a temporary file via `ALIASES_FILE`, so nothing on the
-host is touched:
+`systemctl`, `newaliases`, `hostname`) are replaced by stubs in `tests/stubs/`.
 
 ```bash
-bats tests
+tests/run.sh      # inside a bubblewrap sandbox (recommended)
+bats tests        # without the sandbox
 ```
 
-The modules refuse to run under WSL, so the tests skip themselves there; they
-run on every pull request in GitHub Actions (`.github/workflows/tests.yml`).
+`tests/run.sh` runs bats in a `bwrap` sandbox where `/etc` is an empty tmpfs,
+there is no network or home directory and the repository is read-only, so the
+host's real configuration is not visible and the tests use a sandbox-local
+`/etc/aliases`. It also presents a plain Linux `/proc/version`, so it works on
+WSL. Without the sandbox, `/etc/aliases` is replaced by a temporary file via
+`ALIASES_FILE`, and the tests skip themselves on WSL because the modules refuse
+to run there. GitHub Actions (`.github/workflows/tests.yml`) runs both modes on
+every pull request.
 
 ## Repository Layout
 
@@ -192,7 +197,7 @@ run on every pull request in GitHub Actions (`.github/workflows/tests.yml`).
 |-- cloud-init.sh        # Main bootstrap script that downloads and runs modules
 |-- modules/             # Individual initialization modules
 |-- test-email.sh        # Local mail test helper
-|-- tests/               # bats tests and command stubs
+|-- tests/               # bats tests, command stubs and the bwrap runner
 |-- LICENSE              # MIT license
 `-- README.md            # Project documentation
 ```
