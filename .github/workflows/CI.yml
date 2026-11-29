@@ -1,4 +1,4 @@
-# .github/workflows/tests.yml
+# .github/workflows/CI.yml
 # Workflow for GitHub Actions - bats tests for the shell modules
 name: Tests
 
@@ -8,13 +8,13 @@ on:
     paths:
       - '**.sh'
       - 'tests/**'
-      - '.github/workflows/tests.yml'
+      - '.github/workflows/CI.yml'
   pull_request:
     branches: [ main ]
     paths:
       - '**.sh'
       - 'tests/**'
-      - '.github/workflows/tests.yml'
+      - '.github/workflows/CI.yml'
 
 jobs:
   ubuntu:

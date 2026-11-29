@@ -186,7 +186,7 @@ directory and the repository is read-only, so the host's real configuration is
 not visible and the tests use a sandbox-local `/etc/aliases`. Running `bats
 tests` directly fails on purpose. The sandbox also presents a plain Linux
 `/proc/version`, so it works on WSL. GitHub Actions
-(`.github/workflows/tests.yml`) runs it on Ubuntu 26.04 and on AlmaLinux 10
+(`.github/workflows/CI.yml`) runs it on Ubuntu 26.04 and on AlmaLinux 10
 minimal (in a container) for every pull request.
 
 ## Repository Layout
