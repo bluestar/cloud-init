@@ -87,34 +87,36 @@ Both approaches require root privileges. If you are not already root, use
 curl -fsSL https://raw.githubusercontent.com/bluestar/cloud-init/main/cloud-boot.sh | sudo bash
 ```
 
-To set the hostname, pass the fully qualified name in the `FQDN` environment
-variable (it is inherited by every module):
+### Configuration
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/bluestar/cloud-init/main/cloud-boot.sh | sudo FQDN=newhost1.bluestar.cloud bash
-```
+Every module inherits the environment of `cloud-boot.sh`, so the bootstrap is
+configured with environment variables. All of them are optional:
 
-Without `FQDN`, `init-hostname` keeps a hostname that is already fully
-qualified and is otherwise skipped; a domain is never guessed.
+| Variable | Used by | Effect |
+| :--- | :--- | :--- |
+| `FQDN` | `init-hostname` | Fully qualified hostname to set (for example `newhost1.bluestar.cloud`). Without it, a hostname that is already fully qualified is kept, and the module is skipped otherwise; a domain is never guessed. |
+| `ROOT_EMAIL` | `init-postfix` | Address (or comma-separated list) that receives root's mail. Defaults to `support@<domain>` derived from the hostname, see [Root mail forwarding](#root-mail-forwarding). |
+| `IPGEOLOCATION_API_KEY` | `init-timezone` | `ipgeolocation.io` API key. Without it the module asks on the terminal (no echo) and is skipped when none is entered. |
 
-### Passing the ipgeolocation.io API key
+### Recommended run
 
-`init-timezone` needs an `ipgeolocation.io` API key. Do not put it on the
-command line (`IPGEOLOCATION_API_KEY=... bash`): it ends up in the shell
-history and is visible in the process list. Read it without echo instead,
-export it for the run and unset it afterwards:
+Do not put the API key on the command line (`IPGEOLOCATION_API_KEY=... bash`):
+it ends up in the shell history and is visible in the process list. Read it
+without echo, export it for the run and unset it afterwards:
 
 ```bash
 read -rs -p 'ipgeolocation key: ' IPGEOLOCATION_API_KEY; echo
 export IPGEOLOCATION_API_KEY
-curl -fsSL https://raw.githubusercontent.com/bluestar/cloud-init/main/cloud-boot.sh | bash
-unset IPGEOLOCATION_API_KEY
+export FQDN=newhost1.bluestar.cloud
+export ROOT_EMAIL=ops@example.com        # optional
+curl -fsSL https://raw.githubusercontent.com/bluestar/cloud-init/main/cloud-boot.sh | sudo -E bash
+unset IPGEOLOCATION_API_KEY FQDN ROOT_EMAIL
 ```
 
-When you are not root, run the last command as `| sudo -E bash` so that sudo
-keeps the exported variable (sudo drops it by default; `-E` may need to be
-allowed by the sudoers policy). If you set no key at all, the module asks for
-it on the terminal without echoing it, and is skipped when none is entered.
+As root, plain `| bash` is enough. `sudo -E` keeps the exported variables
+(sudo drops them by default); `-E` may need to be allowed by the sudoers
+policy. Short values that are not secret can also be given on the command
+line, for example `... | sudo FQDN=newhost1.bluestar.cloud bash`.
 
 ## Manual Usage
 
