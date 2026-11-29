@@ -142,6 +142,28 @@ HOSTS
     grep -qx '::1 localhost ip6-localhost' /etc/hosts
 }
 
+@test "hostnames that merely start like loopback aliases are removed from loopback lines" {
+    printf '127.0.0.1 localhost ip6-gateway localhost-db\n::1 localhost ip6-localhost ip6-gateway.bluestar.test\n' > /etc/hosts
+    FQDN=ip6-gateway.bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    diff /etc/hosts - <<'HOSTS'
+127.0.0.1 localhost localhost-db
+::1 localhost ip6-localhost
+10.0.0.5 ip6-gateway.bluestar.test ip6-gateway
+HOSTS
+    echo localhost-db.bluestar.test > "$HC_STATE/hostname"
+    FQDN=other1.bluestar.test run bash "$MODULE"
+    ! grep -q 'localhost-db' /etc/hosts
+}
+
+@test "a reserved loopback alias is not accepted as a host name" {
+    for bad in localhost.bluestar.test ip6-loopback.bluestar.test; do
+        FQDN="$bad" run bash "$MODULE"
+        [ "$status" -eq 1 ]
+        [[ "$output" == *"reserved loopback alias"* ]]
+    done
+}
+
 @test "IPv6 gets its own line, link-local is ignored" {
     FAKE_IP6=2001:db8::5 FQDN=h1.bluestar.test run bash "$MODULE"
     [ "$status" -eq 0 ]

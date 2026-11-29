@@ -44,6 +44,16 @@ if [ "${#fqdn}" -gt 253 ] || ! [[ "$fqdn" =~ ^${label}(\.${label})+$ ]]; then
 fi
 short="${fqdn%%.*}"
 
+# the standard loopback aliases of /etc/hosts; they are never removed from
+# loopback lines, so a host may not use one as its name either
+reserved="localhost localhost.localdomain localhost4 localhost4.localdomain4 localhost6 localhost6.localdomain6 ip6-localhost ip6-loopback ip6-localnet ip6-mcastprefix ip6-allnodes ip6-allrouters ip6-allhosts"
+for name in $reserved; do
+    if [ "$fqdn" = "$name" ] || [ "$short" = "$name" ]; then
+        echo "ERROR: invalid FQDN '${fqdn}': '${name}' is a reserved loopback alias" >&2
+        exit 1
+    fi
+done
+
 # --- hostname ---------------------------------------------------------------
 if [ "$current" != "$fqdn" ]; then
     echo "setting the hostname to ${fqdn} (was '${current}')"
@@ -148,19 +158,20 @@ else
     # lines stays where it is; on every other line the new and the old host
     # names (FQDN and short) are removed, so loopback lines keep their address
     # and their other aliases but no longer map the host to 127.x or ::1, and
-    # a line left without names is dropped. localhost-style aliases are never
-    # removed, even when the old hostname was "localhost". Missing wanted lines
-    # are appended.
-    WANTED="$wanted" FQDN_="$fqdn" SHORT="$short" OLD="$current" awk '
+    # a line left without names is dropped. The standard loopback aliases are
+    # never removed, even when the old hostname was "localhost". Missing wanted
+    # lines are appended.
+    WANTED="$wanted" FQDN_="$fqdn" SHORT="$short" OLD="$current" RESERVED="$reserved" awk '
         BEGIN {
             n = split(ENVIRON["WANTED"], w, "\n")
             for (i = 1; i <= n; i++) want[w[i]] = 1
             old = ENVIRON["OLD"]; oldshort = old; sub(/\..*/, "", oldshort)
+            m = split(ENVIRON["RESERVED"], r, " ")
+            for (i = 1; i <= m; i++) reserved[r[i]] = 1
             drop[ENVIRON["FQDN_"]] = 1; drop[ENVIRON["SHORT"]] = 1
             if (old != "") { drop[old] = 1; drop[oldshort] = 1 }
         }
         function norm(s) { gsub(/[ \t]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
-        function protected(name) { return name ~ /^(localhost|ip6-)/ }
         /^[ \t]*(#|$)/ { print; next }
         {
             line = norm($0); ip = $1
@@ -168,7 +179,7 @@ else
             out = ip; kept = 0; removed = 0
             for (i = 2; i <= NF; i++) {
                 if ($i ~ /^#/) { for (j = i; j <= NF; j++) out = out " " $j; break }
-                if (($i in drop) && !protected($i)) { removed = 1; continue }
+                if (($i in drop) && !($i in reserved)) { removed = 1; continue }
                 out = out " " $i; kept++
             }
             if (kept > 0 || !removed) print out

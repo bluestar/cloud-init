@@ -228,7 +228,7 @@ minimal (in a container) for every pull request.
   other lines, loopback ones included, the new and the previous FQDN and short
   names are removed (a line left without names is dropped, so Debian style
   `127.0.1.1` lines for the host disappear), while the address, other aliases
-  and `localhost` names stay. `/etc/hosts.bak` is written before the first change, and
+  and the standard loopback aliases (`localhost`, `ip6-localhost`, ...) stay. Those aliases are rejected as host names. `/etc/hosts.bak` is written before the first change, and
   nothing is written when the file is already correct. If `/etc/hosts` is a
   symlink it is written through when the target is a writable regular file;
   a dangling link or a target under `/run`, `/proc`, `/tmp` or `/dev/shm`
