@@ -1,0 +1,81 @@
+# .github/workflows/CI.yml
+# Workflow for GitHub Actions - bats tests for the shell modules
+name: Tests
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '**.sh'
+      - 'tests/**'
+      - '.github/workflows/CI.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - '**.sh'
+      - 'tests/**'
+      - '.github/workflows/CI.yml'
+
+jobs:
+  ubuntu:
+    name: Ubuntu 26.04
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install bats and bubblewrap
+        run: sudo apt-get update && sudo apt-get install -y bats bubblewrap
+
+      # Ubuntu runners restrict unprivileged user namespaces via AppArmor,
+      # which bubblewrap needs
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Run tests in the bwrap sandbox
+        run: tests/run.sh
+
+  almalinux-minimal:
+    name: AlmaLinux 10 minimal
+    # only runs when the Ubuntu job succeeded; skipped otherwise
+    needs: ubuntu
+    runs-on: ubuntu-26.04
+    # bwrap needs to create user namespaces and mount /proc, which Docker's
+    # default seccomp/AppArmor profiles and masked /proc paths forbid
+    container:
+      image: almalinux:10-minimal
+      options: >-
+        --security-opt seccomp=unconfined
+        --security-opt apparmor=unconfined
+        --security-opt systempaths=unconfined
+    permissions:
+      contents: read
+    steps:
+      # only what CI itself needs (checkout, bats) is installed, nothing the
+      # module depends on, so a tool missing from a minimal host shows up as a
+      # test failure. bats comes from EPEL, with the upstream release as a
+      # fallback; bubblewrap is the sandbox runner.
+      - name: Install CI dependencies
+        run: |
+          microdnf install -y tar gzip bubblewrap
+          command -v curl > /dev/null || microdnf install -y curl-minimal
+          microdnf install -y epel-release
+          if ! microdnf install -y bats; then
+              curl -fsSL https://github.com/bats-core/bats-core/archive/refs/tags/v1.11.1.tar.gz | tar -xz -C /tmp
+              /tmp/bats-core-1.11.1/install.sh /usr/local
+          fi
+          bats --version
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Report tools used by the module
+        run: |
+          for tool in bash awk cmp mktemp grep cat uname; do
+              printf '%-10s %s\n' "$tool" "$(command -v "$tool" || echo MISSING)"
+          done
+
+      - name: Run tests in the bwrap sandbox
+        run: tests/run.sh

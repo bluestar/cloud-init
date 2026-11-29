@@ -1,0 +1,7 @@
+#!/bin/bash
+# test stub: report the fake hostname for `uname -n`, defer to the real uname otherwise
+if [ "${1:-}" = "-n" ]; then
+    echo "${FAKE_HOST:-server1.bluestar.test}"
+else
+    exec /usr/bin/uname "$@"
+fi
