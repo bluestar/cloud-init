@@ -119,6 +119,29 @@ HOSTS
 HOSTS
 }
 
+@test "loopback lines keep their address and other aliases but lose the host names" {
+    cat > /etc/hosts <<'HOSTS'
+127.0.0.1 localhost oldhost oldhost.bluestar.test myalias
+127.0.0.1 newhost1 newhost1.bluestar.test
+::1 localhost ip6-localhost oldhost # comment
+HOSTS
+    echo oldhost.bluestar.test > "$HC_STATE/hostname"
+    FQDN=newhost1.bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    diff /etc/hosts - <<'HOSTS'
+127.0.0.1 localhost myalias
+::1 localhost ip6-localhost # comment
+10.0.0.5 newhost1.bluestar.test newhost1
+HOSTS
+}
+
+@test "an old hostname of localhost never strips the localhost aliases" {
+    # setup leaves the static hostname at "localhost"
+    FQDN=newhost1.bluestar.test run bash "$MODULE"
+    grep -qx '127.0.0.1 localhost' /etc/hosts
+    grep -qx '::1 localhost ip6-localhost' /etc/hosts
+}
+
 @test "IPv6 gets its own line, link-local is ignored" {
     FAKE_IP6=2001:db8::5 FQDN=h1.bluestar.test run bash "$MODULE"
     [ "$status" -eq 0 ]

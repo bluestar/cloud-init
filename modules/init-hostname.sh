@@ -144,34 +144,34 @@ else
     [ -z "$ip6" ] || wanted="${wanted:+${wanted}$'\n'}${ip6} ${fqdn} ${short}"
     new_hosts="$(mktemp)"
     trap 'rm -f "$new_hosts"' EXIT
-    # keep comments, blank lines and loopback lines; a line that is already one
-    # of the wanted lines stays where it is; any other line naming the FQDN or
-    # the short name loses those names (and is dropped when nothing is left);
-    # 127.0.1.1 lines for this host (Debian/Ubuntu style, also under the old
-    # hostname) are dropped; missing wanted lines are appended
+    # keep comments and blank lines; a line that is already one of the wanted
+    # lines stays where it is; on every other line the new and the old host
+    # names (FQDN and short) are removed, so loopback lines keep their address
+    # and their other aliases but no longer map the host to 127.x or ::1, and
+    # a line left without names is dropped. localhost-style aliases are never
+    # removed, even when the old hostname was "localhost". Missing wanted lines
+    # are appended.
     WANTED="$wanted" FQDN_="$fqdn" SHORT="$short" OLD="$current" awk '
         BEGIN {
             n = split(ENVIRON["WANTED"], w, "\n")
             for (i = 1; i <= n; i++) want[w[i]] = 1
+            old = ENVIRON["OLD"]; oldshort = old; sub(/\..*/, "", oldshort)
+            drop[ENVIRON["FQDN_"]] = 1; drop[ENVIRON["SHORT"]] = 1
+            if (old != "") { drop[old] = 1; drop[oldshort] = 1 }
         }
         function norm(s) { gsub(/[ \t]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
+        function protected(name) { return name ~ /^(localhost|ip6-)/ }
         /^[ \t]*(#|$)/ { print; next }
         {
             line = norm($0); ip = $1
-            if (ip == "127.0.1.1") {
-                for (i = 2; i <= NF; i++)
-                    if ($i == ENVIRON["FQDN_"] || $i == ENVIRON["SHORT"] || $i == ENVIRON["OLD"]) next
-                print; next
-            }
-            if (ip ~ /^127\./ || ip == "::1") { print; next }
             if ((line in want) && !(line in done)) { done[line] = 1; print; next }
-            out = ip; kept = 0
+            out = ip; kept = 0; removed = 0
             for (i = 2; i <= NF; i++) {
-                if ($i == ENVIRON["FQDN_"] || $i == ENVIRON["SHORT"]) continue
                 if ($i ~ /^#/) { for (j = i; j <= NF; j++) out = out " " $j; break }
+                if (($i in drop) && !protected($i)) { removed = 1; continue }
                 out = out " " $i; kept++
             }
-            if (kept > 0) print out
+            if (kept > 0 || !removed) print out
         }
         END { for (i = 1; i <= n; i++) if (!(w[i] in done)) print w[i] }
     ' "$hosts" > "$new_hosts"

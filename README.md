@@ -224,10 +224,11 @@ minimal (in a container) for every pull request.
   it differs. In a container it is left unchanged.
 - **`/etc/hosts`**: one `<ip> <fqdn> <short>` line for the primary IPv4 address
   (`ip -4 route get 1.1.1.1`, `src` field) and one for the primary global IPv6
-  address when there is one. Private (NAT) addresses are fine. Other
-  non-loopback lines naming the FQDN or short name lose those names, Debian
-  style `127.0.1.1` lines for the host are replaced, and loopback lines stay
-  as they are. `/etc/hosts.bak` is written before the first change, and
+  address when there is one. Private (NAT) addresses are fine. On all
+  other lines, loopback ones included, the new and the previous FQDN and short
+  names are removed (a line left without names is dropped, so Debian style
+  `127.0.1.1` lines for the host disappear), while the address, other aliases
+  and `localhost` names stay. `/etc/hosts.bak` is written before the first change, and
   nothing is written when the file is already correct. If `/etc/hosts` is a
   symlink it is written through when the target is a writable regular file;
   a dangling link or a target under `/run`, `/proc`, `/tmp` or `/dev/shm`
