@@ -1,0 +1,2 @@
+{"device":{"name":"/dev/sda","type":"sat","protocol":"ATA"},"model_name":"Samsung SSD 870","serial_number":"S1ABC","user_capacity":{"bytes":1000204886016},"smart_status":{"passed":true},"power_on_time":{"hours":1234},"power_cycle_count":56,
+"ata_smart_attributes":{"table":[{"id":5,"raw":{"value":0}},{"id":9,"raw":{"value":1234}},{"id":12,"raw":{"value":56}},{"id":197,"raw":{"value":0}},{"id":198,"raw":{"value":0}}]}}

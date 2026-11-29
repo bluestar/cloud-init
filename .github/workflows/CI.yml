@@ -26,8 +26,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Install bats and bubblewrap
-        run: sudo apt-get update && sudo apt-get install -y bats bubblewrap
+      - name: Install bats, bubblewrap and jq
+        run: sudo apt-get update && sudo apt-get install -y bats bubblewrap jq
 
       # Ubuntu runners restrict unprivileged user namespaces via AppArmor,
       # which bubblewrap needs
@@ -53,13 +53,13 @@ jobs:
     permissions:
       contents: read
     steps:
-      # only what CI itself needs (checkout, bats) is installed, nothing the
-      # module depends on, so a tool missing from a minimal host shows up as a
-      # test failure. bats comes from EPEL, with the upstream release as a
+      # only what CI itself needs (checkout, bats) is installed, plus jq, which
+      # the package modules install on real hosts; any other tool missing from
+      # a minimal host shows up as a test failure. bats comes from EPEL, with the upstream release as a
       # fallback; bubblewrap is the sandbox runner.
       - name: Install CI dependencies
         run: |
-          microdnf install -y tar gzip bubblewrap
+          microdnf install -y tar gzip bubblewrap jq
           command -v curl > /dev/null || microdnf install -y curl-minimal
           microdnf install -y epel-release
           if ! microdnf install -y bats; then
@@ -73,7 +73,7 @@ jobs:
 
       - name: Report tools used by the module
         run: |
-          for tool in bash awk cmp mktemp grep cat uname; do
+          for tool in bash awk cmp mktemp grep cat uname sed dirname readlink jq; do
               printf '%-10s %s\n' "$tool" "$(command -v "$tool" || echo MISSING)"
           done
 

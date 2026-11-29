@@ -1,0 +1,25 @@
+#!/bin/bash
+# test stub: --scan-open lists the disks named in FAKE_DISKS ("dev:type:fixture ...");
+# a per-disk call prints that disk's fixture from tests/fixtures
+echo "smartctl $*" >> "${STUB_LOG:?}"
+fixtures="$(dirname "$(readlink -f "$0")")/../fixtures"
+if [[ " $* " == *" --scan-open "* ]]; then
+    printf '{"devices":['
+    sep=""
+    for d in ${FAKE_DISKS:-}; do
+        IFS=: read -r dev type _ <<< "$d"
+        printf '%s{"name":"%s","type":"%s"}' "$sep" "$dev" "$type"
+        sep=","
+    done
+    printf ']}\n'
+    exit 0
+fi
+dev="${*: -1}"
+for d in ${FAKE_DISKS:-}; do
+    IFS=: read -r name _ fixture <<< "$d"
+    if [ "$name" = "$dev" ]; then
+        cat "$fixtures/$fixture.json"
+        exit 4 # smartctl's bit mask is non-zero for many harmless reasons
+    fi
+done
+exit 2
