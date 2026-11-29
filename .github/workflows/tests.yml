@@ -67,7 +67,7 @@ jobs:
 
       - name: Report tools used by the module
         run: |
-          for tool in bash awk cmp mktemp grep cat hostname; do
+          for tool in bash awk cmp mktemp grep cat uname; do
               printf '%-10s %s\n' "$tool" "$(command -v "$tool" || echo MISSING)"
           done
 

@@ -1,3 +1,0 @@
-#!/bin/bash
-# test stub: report the fake FQDN
-echo "${FAKE_HOST:-server1.bluestar.test}"

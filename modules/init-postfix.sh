@@ -2,8 +2,9 @@
 
 # Forwards root's mail to ROOT_EMAIL (a single address or a comma-separated
 # list). When ROOT_EMAIL is not set, support@<domain> is derived from the
-# host's FQDN: serverX.domain.tld -> support@domain.tld. When the hostname has
-# no usable domain part the module fails without changing anything.
+# kernel hostname (uname -n), which must be set to the FQDN:
+# serverX.domain.tld -> support@domain.tld. When the hostname has no usable
+# domain part the module fails without changing anything.
 
 set -euo pipefail
 
@@ -20,7 +21,8 @@ fi
 # resolve and validate the destination before touching the system, so that a
 # failed run changes nothing
 if [ -z "${ROOT_EMAIL:-}" ]; then
-    fqdn="$(hostname -f 2> /dev/null || hostname)"
+    # the kernel hostname (uname is always present, unlike the hostname command)
+    fqdn="$(uname -n)"
     case "$fqdn" in
         *.*) domain="${fqdn#*.}" ;; # serverX.domain.tld -> domain.tld
         *) domain="" ;;             # "somethingX": no domain part

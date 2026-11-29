@@ -134,7 +134,8 @@ environment variable: a single address or a comma-separated list without
 spaces (for example `ops@example.com,backup@example.com`).
 
 When `ROOT_EMAIL` is not set, the default is `support@<domain>`, where
-`<domain>` is the host's FQDN without its first label:
+`<domain>` is the kernel hostname (`uname -n`, which must be set to the FQDN)
+without its first label:
 `server1.example.com` gives `support@example.com`, and `server1.eu.example.com`
 gives `support@eu.example.com`. On a `*.bluestar.cloud` host that is
 `support@bluestar.cloud`. If the hostname has no domain part (`server1`) or the
@@ -173,7 +174,7 @@ The script sends:
 
 Unit tests for the modules live in `tests/` and use
 [bats](https://github.com/bats-core/bats-core). External commands (`postfix`,
-`systemctl`, `newaliases`, `hostname`) are replaced by stubs in `tests/stubs/`.
+`systemctl`, `newaliases`, `uname -n`) are replaced by stubs in `tests/stubs/`.
 
 ```bash
 tests/run.sh      # inside a bubblewrap sandbox (recommended)

@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # Tests for modules/init-postfix.sh. postfix, systemctl, newaliases and
-# hostname are replaced by stubs from tests/stubs; /etc/aliases by a temp file.
+# `uname -n` are replaced by stubs from tests/stubs; /etc/aliases by a temp file.
 
 # Inside the bwrap sandbox (tests/run.sh) /etc is an empty tmpfs and the real
 # /etc/aliases is used. Without it, a temp file is used via ALIASES_FILE.
