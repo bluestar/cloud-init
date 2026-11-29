@@ -187,8 +187,8 @@ host's real configuration is not visible and the tests use a sandbox-local
 `/etc/aliases`. It also presents a plain Linux `/proc/version`, so it works on
 WSL. Without the sandbox, `/etc/aliases` is replaced by a temporary file via
 `ALIASES_FILE`, and the tests skip themselves on WSL because the modules refuse
-to run there. GitHub Actions (`.github/workflows/tests.yml`) runs both modes on
-Ubuntu 26.04 and the plain mode on AlmaLinux 10 minimal for every pull request.
+to run there. GitHub Actions (`.github/workflows/tests.yml`) runs the sandboxed tests on
+Ubuntu 26.04 and on AlmaLinux 10 minimal (in a container) for every pull request.
 
 ## Repository Layout
 
