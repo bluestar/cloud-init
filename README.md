@@ -97,6 +97,25 @@ curl -fsSL https://raw.githubusercontent.com/bluestar/cloud-init/main/cloud-boot
 Without `FQDN`, `init-hostname` keeps a hostname that is already fully
 qualified and is otherwise skipped; a domain is never guessed.
 
+### Passing the ipgeolocation.io API key
+
+`init-timezone` needs an `ipgeolocation.io` API key. Do not put it on the
+command line (`IPGEOLOCATION_API_KEY=... bash`): it ends up in the shell
+history and is visible in the process list. Read it without echo instead,
+export it for the run and unset it afterwards:
+
+```bash
+read -rs -p 'ipgeolocation key: ' IPGEOLOCATION_API_KEY; echo
+export IPGEOLOCATION_API_KEY
+curl -fsSL https://raw.githubusercontent.com/bluestar/cloud-init/main/cloud-boot.sh | bash
+unset IPGEOLOCATION_API_KEY
+```
+
+When you are not root, run the last command as `| sudo -E bash` so that sudo
+keeps the exported variable (sudo drops it by default; `-E` may need to be
+allowed by the sudoers policy). If you set no key at all, the module asks for
+it on the terminal without echoing it, and is skipped when none is entered.
+
 ## Manual Usage
 
 Clone or copy the repository, then run the main script:
