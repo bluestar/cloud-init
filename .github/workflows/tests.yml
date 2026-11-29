@@ -1,0 +1,32 @@
+# .github/workflows/tests.yml
+# Workflow for GitHub Actions - bats tests for the shell modules
+name: Tests
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '**.sh'
+      - 'tests/**'
+      - '.github/workflows/tests.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - '**.sh'
+      - 'tests/**'
+      - '.github/workflows/tests.yml'
+
+jobs:
+  bats:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install bats
+        run: sudo apt-get update && sudo apt-get install -y bats
+
+      - name: Run tests
+        run: bats tests

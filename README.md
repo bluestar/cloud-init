@@ -169,6 +169,21 @@ The script sends:
 - subject: `Test email from <hostname>`
 - body: current hostname and date
 
+## Tests
+
+Unit tests for the modules live in `tests/` and use
+[bats](https://github.com/bats-core/bats-core). External commands (`postfix`,
+`systemctl`, `newaliases`, `hostname`) are replaced by stubs in `tests/stubs/`,
+and `/etc/aliases` by a temporary file via `ALIASES_FILE`, so nothing on the
+host is touched:
+
+```bash
+bats tests
+```
+
+The modules refuse to run under WSL, so the tests skip themselves there; they
+run on every pull request in GitHub Actions (`.github/workflows/tests.yml`).
+
 ## Repository Layout
 
 ```text
@@ -177,6 +192,7 @@ The script sends:
 |-- cloud-init.sh        # Main bootstrap script that downloads and runs modules
 |-- modules/             # Individual initialization modules
 |-- test-email.sh        # Local mail test helper
+|-- tests/               # bats tests and command stubs
 |-- LICENSE              # MIT license
 `-- README.md            # Project documentation
 ```
