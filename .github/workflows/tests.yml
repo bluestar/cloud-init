@@ -39,6 +39,8 @@ jobs:
 
   almalinux-minimal:
     name: AlmaLinux 10 minimal
+    # only runs when the Ubuntu job succeeded; skipped otherwise
+    needs: ubuntu
     runs-on: ubuntu-26.04
     # bwrap needs to create user namespaces and mount /proc, which Docker's
     # default seccomp/AppArmor profiles and masked /proc paths forbid
