@@ -40,20 +40,23 @@ jobs:
       - name: Run tests without the sandbox
         run: bats tests
 
-  almalinux:
-    name: AlmaLinux 10
+  almalinux-minimal:
+    name: AlmaLinux 10 minimal
     runs-on: ubuntu-26.04
-    container: almalinux:10
+    container: almalinux:10-minimal
     permissions:
       contents: read
     steps:
-      # tools the module needs plus bats; bats comes from EPEL, with the
-      # upstream release as a fallback. bwrap is not used in a container.
-      - name: Install dependencies
+      # only what CI itself needs (checkout, bats) is installed, nothing the
+      # module depends on, so a tool missing from a minimal host shows up as a
+      # test failure. bats comes from EPEL, with the upstream release as a
+      # fallback. bwrap is not used in a container.
+      - name: Install CI dependencies
         run: |
-          dnf install -y epel-release
-          dnf install -y gawk diffutils coreutils grep tar
-          if ! dnf install -y bats; then
+          microdnf install -y tar gzip
+          command -v curl > /dev/null || microdnf install -y curl-minimal
+          microdnf install -y epel-release
+          if ! microdnf install -y bats; then
               curl -fsSL https://github.com/bats-core/bats-core/archive/refs/tags/v1.11.1.tar.gz | tar -xz -C /tmp
               /tmp/bats-core-1.11.1/install.sh /usr/local
           fi
@@ -61,6 +64,12 @@ jobs:
 
       - name: Checkout repository
         uses: actions/checkout@v7
+
+      - name: Report tools used by the module
+        run: |
+          for tool in bash awk cmp mktemp grep cat hostname; do
+              printf '%-10s %s\n' "$tool" "$(command -v "$tool" || echo MISSING)"
+          done
 
       - name: Run tests without the sandbox
         run: bats tests
