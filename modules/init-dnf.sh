@@ -14,7 +14,14 @@ if [ -x "$(command -v dnf)" ]; then
   dnf -y check-update || true
   dnf -y update
   dnf -y install jq
-  echo "jq version $(jq --version) is installed"
+  # the EL10 jq build prints "jq-" without a number, so fall back to the
+  # package version; "jq-1.7.1" is reduced to "1.7.1"
+  jq_version="$(jq --version 2> /dev/null || true)"
+  case "$jq_version" in
+    *[0-9]*) ;;
+    *) jq_version="$(rpm -q --qf '%{VERSION}' jq 2> /dev/null || echo unknown)" ;;
+  esac
+  echo "jq version ${jq_version#jq-} is installed"
   # Get the operating system name and version
   os_name=$(. /etc/os-release && echo "$NAME")
   os_major_version=$(. /etc/os-release && echo "${VERSION_ID%%.*}")
