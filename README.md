@@ -31,7 +31,7 @@ The modules currently perform these tasks:
 | `modules/init-python.sh` | Installs Python packages appropriate to the detected package manager and installs `pip` from the distro packages, falling back to the PyPA bootstrap script. |
 | `modules/init-timezone.sh` | Uses `ipgeolocation.io` and `jq` to detect timezone by public IP and points `/etc/localtime` at the matching zoneinfo file. Requires an API key via the `IPGEOLOCATION_API_KEY` environment variable or an interactive prompt; without a key the module reports itself as skipped. |
 | `modules/init-access.sh` | Creates/configures the `mikhail` user, adds SSH authorized keys, creates user SSH keys, updates sudo access, and optionally restricts/allows SSH access from `oclondon5.bluestar.cloud`. |
-| `modules/init-postfix.sh` | Enables postfix when available, forwards root mail to `support@bluestar.cloud`, and rebuilds aliases. |
+| `modules/init-postfix.sh` | Enables postfix when available, forwards root mail to the address from `ROOT_EMAIL` (default derived from the hostname, see [Root mail forwarding](#root-mail-forwarding)), and rebuilds aliases. |
 
 There is also `test-email.sh`, which sends a test email to the local `root`
 mailbox using the `mail` command.
@@ -121,11 +121,39 @@ Review these before running the scripts on a production system:
   `/etc/localtime.bak` before creating a symlink.
 - `init-python.sh` pipes the PyPA `get-pip.py` script into the installed Python
   interpreter.
-- `init-postfix.sh` rewrites the `root:` alias in `/etc/aliases` to
-  `support@bluestar.cloud`.
+- `init-postfix.sh` rewrites (or adds) the `root:` alias in `/etc/aliases`; the
+  destination comes from `ROOT_EMAIL` or the hostname.
 
 Because the scripts are intentionally opinionated, they are best suited for
 hosts that are expected to match this operational profile.
+
+## Root Mail Forwarding
+
+`init-postfix.sh` forwards root's mail to the address in the `ROOT_EMAIL`
+environment variable: a single address or a comma-separated list without
+spaces (for example `ops@example.com,backup@example.com`).
+
+When `ROOT_EMAIL` is not set, the default is `support@<domain>`, where
+`<domain>` is the host's FQDN without its first label:
+`server1.example.com` gives `support@example.com`, and `server1.eu.example.com`
+gives `support@eu.example.com`. On a `*.bluestar.cloud` host that is
+`support@bluestar.cloud`. If the hostname has no domain part (`server1`) or the
+domain is `localdomain`, `localhost` or `(none)`, the module fails with a
+message asking you to set `ROOT_EMAIL` or fix the hostname. It does so before
+changing anything, and the other modules still run.
+
+The variable is inherited by the modules, so export it or set it on the
+command line. Plain `sudo` drops the environment, so pass it explicitly:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/bluestar/cloud-init/main/cloud-boot.sh | sudo ROOT_EMAIL=ops@example.com bash
+sudo ROOT_EMAIL=ops@example.com bash cloud-init.sh
+sudo -E bash modules/init-postfix.sh   # with ROOT_EMAIL exported
+```
+
+The module prints whether the address came from the environment or the
+hostname, and the resulting `root:` line. Running it again with the same value
+leaves `/etc/aliases` unchanged.
 
 ## Email Test
 
