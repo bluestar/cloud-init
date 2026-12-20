@@ -213,9 +213,12 @@ also verifies baseline `/etc/postfix/main.cf` settings with `postconf`:
   host whose hostname is not an FQDN, the module warns and leaves `myhostname`
   and `mydestination` unchanged.
 - **Validation and reload**: when `main.cf` or `/etc/mailname` changed, the
-  module runs `postfix check` and restarts Postfix (if `daemon_directory`
-  changed) or reloads it (otherwise) when already active. A second run with
-  everything already in place makes no changes.
+  module records the pending action in `/opt/cloud-init/postfix.pending`, runs
+  `postfix check`, and restarts Postfix (if `daemon_directory` changed) or
+  reloads it (otherwise) when already active, clearing the marker only after
+  Postfix succeeds so retries after a validation or reload failure still apply
+  the pending change. A second run with everything already applied makes no
+  changes.
 
 ## Email Test
 

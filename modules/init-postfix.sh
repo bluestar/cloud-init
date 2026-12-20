@@ -91,8 +91,36 @@ mydest_contains() {
     '
 }
 
+pending_file=/opt/cloud-init/postfix.pending
 main_cf_changed=0
 daemon_dir_changed=0
+
+if [ -f "$pending_file" ]; then
+    pending_action=""
+    IFS= read -r pending_action < "$pending_file" || true
+    case "$pending_action" in
+        reload)
+            main_cf_changed=1
+            ;;
+        *)
+            main_cf_changed=1
+            daemon_dir_changed=1
+            ;;
+    esac
+fi
+
+mark_pending() {
+    local action="$1"
+    mkdir -p "$(dirname "$pending_file")"
+    if [ "$action" = "restart" ] || [ "$daemon_dir_changed" -eq 1 ]; then
+        daemon_dir_changed=1
+        main_cf_changed=1
+        printf 'restart\n' > "$pending_file"
+    else
+        main_cf_changed=1
+        printf 'reload\n' > "$pending_file"
+    fi
+}
 
 # verify daemon_directory matches the compiled-in distro default so a copied
 # main.cf from another OS family (e.g. RHEL paths on Ubuntu) cannot break start
@@ -105,8 +133,7 @@ current_daemon_dir="$(postconf -h daemon_directory)"
 if [ "$current_daemon_dir" != "$default_daemon_dir" ]; then
     echo "WARNING: daemon_directory is '${current_daemon_dir}', expected distro default '${default_daemon_dir}'; updating main.cf" >&2
     postconf -e "daemon_directory = ${default_daemon_dir}"
-    main_cf_changed=1
-    daemon_dir_changed=1
+    mark_pending restart
 else
     echo "daemon_directory is ${current_daemon_dir} (matches distro default)"
 fi
@@ -120,7 +147,7 @@ if [ "$fqdn_valid" -eq 1 ]; then
             echo "setting myhostname to ${fqdn} (was unset)"
         fi
         postconf -e "myhostname = ${fqdn}"
-        main_cf_changed=1
+        mark_pending reload
     else
         echo "myhostname is already ${fqdn}"
     fi
@@ -139,7 +166,7 @@ if [ "$fqdn_valid" -eq 1 ]; then
         fi
         echo "updating mydestination to include \$myhostname: ${new_mydest}"
         postconf -e "mydestination = ${new_mydest}"
-        main_cf_changed=1
+        mark_pending reload
     fi
 
     current_myorigin="$(postconf -h myorigin)"
@@ -155,7 +182,7 @@ if [ "$fqdn_valid" -eq 1 ]; then
             echo "updating ${mailname_file} to ${fqdn} (was '${current_mailname}')"
             # write in place to keep ownership, permissions and SELinux context
             printf '%s\n' "$fqdn" > "$mailname_file"
-            main_cf_changed=1
+            mark_pending reload
         else
             echo "${mailname_file} is already ${fqdn}"
         fi
@@ -210,3 +237,5 @@ if systemctl is-active --quiet postfix; then
 else
     systemctl start postfix
 fi
+
+rm -f "$pending_file"

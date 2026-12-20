@@ -11,6 +11,7 @@ setup() {
     fi
     ALIASES=/etc/aliases
     MAILNAME=/etc/mailname
+    PENDING=/opt/cloud-init/postfix.pending
     REPO="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
     MODULE="${MODULE:-$REPO/modules/init-postfix.sh}"
     export STUB_LOG="$BATS_TEST_TMPDIR/stub.log"
@@ -18,9 +19,9 @@ setup() {
     mkdir -p "$PC_STATE"
     : > "$STUB_LOG"
     printf 'mailer-daemon: postmaster\n#root: nobody\n' > "$ALIASES"
-    rm -f "$MAILNAME"
+    rm -f "$MAILNAME" "$PENDING"
     export PATH="$REPO/tests/stubs:$PATH"
-    unset ROOT_EMAIL WSL_DISTRO_NAME FAKE_HOST FAKE_POSTFIX_ACTIVE FAKE_POSTFIX_CHECK_FAIL
+    unset ROOT_EMAIL WSL_DISTRO_NAME FAKE_HOST FAKE_POSTFIX_ACTIVE FAKE_POSTFIX_CHECK_FAIL FAKE_SYSTEMCTL_FAIL
 }
 
 @test "sandbox: host configuration is not visible" {
@@ -223,6 +224,64 @@ root_line() { grep '^root:' "$ALIASES"; }
     grep -q '^postfix check$' "$STUB_LOG"
     ! grep -q '^newaliases' "$STUB_LOG"
     ! grep -q '^systemctl' "$STUB_LOG"
+    [ "$(cat "$PENDING")" = "reload" ]
+}
+
+@test "retries postfix check and reload after a failed postfix check" {
+    FAKE_HOST=server1.bluestar.test FAKE_POSTFIX_ACTIVE=1 FAKE_POSTFIX_CHECK_FAIL=1 run bash "$MODULE"
+    [ "$status" -eq 1 ]
+    [ "$(cat "$PENDING")" = "reload" ]
+
+    # a rerun while postfix check still fails must not falsely report success
+    : > "$STUB_LOG"
+    FAKE_HOST=server1.bluestar.test FAKE_POSTFIX_ACTIVE=1 FAKE_POSTFIX_CHECK_FAIL=1 run bash "$MODULE"
+    [ "$status" -eq 1 ]
+    grep -q '^postfix check$' "$STUB_LOG"
+    ! grep -q '^systemctl' "$STUB_LOG"
+
+    # once validation passes, the retry applies the pending reload and clears the marker
+    : > "$STUB_LOG"
+    FAKE_HOST=server1.bluestar.test FAKE_POSTFIX_ACTIVE=1 run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    grep -q '^postfix check$' "$STUB_LOG"
+    grep -q '^systemctl reload postfix$' "$STUB_LOG"
+    [ ! -e "$PENDING" ]
+
+    # subsequent run is a clean no-op
+    : > "$STUB_LOG"
+    FAKE_HOST=server1.bluestar.test FAKE_POSTFIX_ACTIVE=1 run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    ! grep -q '^postfix check$' "$STUB_LOG"
+    ! grep -q 'systemctl reload' "$STUB_LOG"
+}
+
+@test "retries reload after a failed systemctl reload" {
+    FAKE_HOST=server1.bluestar.test FAKE_POSTFIX_ACTIVE=1 FAKE_SYSTEMCTL_FAIL=reload run bash "$MODULE"
+    [ "$status" -eq 1 ]
+    [ "$(cat "$PENDING")" = "reload" ]
+
+    : > "$STUB_LOG"
+    FAKE_HOST=server1.bluestar.test FAKE_POSTFIX_ACTIVE=1 run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    grep -q '^postfix check$' "$STUB_LOG"
+    grep -q '^systemctl reload postfix$' "$STUB_LOG"
+    [ ! -e "$PENDING" ]
+}
+
+@test "preserves pending restart after a failed systemctl restart" {
+    echo "/usr/lib/postfix/sbin" > "$PC_STATE/default_daemon_directory"
+    echo "/usr/libexec/postfix" > "$PC_STATE/daemon_directory"
+    FAKE_HOST=server1.bluestar.test FAKE_POSTFIX_ACTIVE=1 FAKE_SYSTEMCTL_FAIL=restart run bash "$MODULE"
+    [ "$status" -eq 1 ]
+    [ "$(cat "$PENDING")" = "restart" ]
+
+    : > "$STUB_LOG"
+    FAKE_HOST=server1.bluestar.test FAKE_POSTFIX_ACTIVE=1 run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    grep -q '^postfix check$' "$STUB_LOG"
+    grep -q '^systemctl restart postfix$' "$STUB_LOG"
+    ! grep -q '^systemctl reload postfix$' "$STUB_LOG"
+    [ ! -e "$PENDING" ]
 }
 
 @test "exits 1 when postconf is missing" {
