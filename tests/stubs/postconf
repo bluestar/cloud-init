@@ -1,0 +1,108 @@
+#!/bin/bash
+# test stub: a stateful fake of postconf; state lives in $PC_STATE
+# (files named after parameters, plus default_daemon_directory),
+# mutations (`-e`) are recorded in $STUB_LOG.
+set -euo pipefail
+
+state="${PC_STATE:?}"
+
+default_for() {
+    case "$1" in
+        daemon_directory)
+            if [ -f "$state/default_daemon_directory" ]; then
+                cat "$state/default_daemon_directory"
+            else
+                echo "/usr/lib/postfix/sbin"
+            fi
+            ;;
+        myhostname)
+            echo "${FAKE_HOST:-server1.bluestar.test}"
+            ;;
+        mydestination)
+            echo '$myhostname, localhost.$mydomain, localhost'
+            ;;
+        myorigin)
+            echo '$myhostname'
+            ;;
+        *)
+            echo ""
+            ;;
+    esac
+}
+
+effective_raw() {
+    if [ -f "$state/$1" ]; then
+        cat "$state/$1"
+    else
+        default_for "$1"
+    fi
+}
+
+expand_vars() {
+    local val="$1"
+    local eff_host eff_dom
+    eff_host="$(effective_raw myhostname)"
+    case "$eff_host" in
+        *.*) eff_dom="${eff_host#*.}" ;;
+        *) eff_dom="localdomain" ;;
+    esac
+    val="${val//\$myhostname/$eff_host}"
+    val="${val//\$mydomain/$eff_dom}"
+    printf '%s\n' "$val"
+}
+
+mode="effective"
+expand=0
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        -d) mode="default" ;;
+        -n) mode="explicit" ;;
+        -x) expand=1 ;;
+        -h) ;;
+        -e)
+            shift
+            for expr in "$@"; do
+                echo "postconf -e $expr" >> "${STUB_LOG:?}"
+                key="${expr%%=*}"
+                val="${expr#*=}"
+                key="${key#"${key%%[![:space:]]*}"}"
+                key="${key%"${key##*[![:space:]]}"}"
+                val="${val#"${val%%[![:space:]]*}"}"
+                val="${val%"${val##*[![:space:]]}"}"
+                printf '%s\n' "$val" > "$state/$key"
+            done
+            exit 0
+            ;;
+        -*)
+            echo "postconf stub: unsupported option $1" >&2
+            exit 1
+            ;;
+        *)
+            break
+            ;;
+    esac
+    shift
+done
+
+param="${1:?}"
+case "$mode" in
+    default)
+        out="$(default_for "$param")"
+        ;;
+    explicit)
+        if [ -f "$state/$param" ]; then
+            out="$(cat "$state/$param")"
+        else
+            exit 0
+        fi
+        ;;
+    effective)
+        out="$(effective_raw "$param")"
+        ;;
+esac
+
+if [ "$expand" -eq 1 ]; then
+    expand_vars "$out"
+else
+    printf '%s\n' "$out"
+fi

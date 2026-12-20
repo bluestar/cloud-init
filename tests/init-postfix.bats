@@ -1,22 +1,26 @@
 #!/usr/bin/env bats
-# Tests for modules/init-postfix.sh. postfix, systemctl, newaliases and
-# `uname -n` are replaced by stubs from tests/stubs.
+# Tests for modules/init-postfix.sh. postfix, postconf, systemctl, newaliases
+# and `uname -n` are replaced by stubs from tests/stubs.
 
 # The tests must run inside the bwrap sandbox (tests/run.sh): the module
-# writes the real /etc/aliases, which there is an empty tmpfs.
+# writes the real /etc/aliases and /etc/mailname, which there is an empty tmpfs.
 setup() {
     if [ -z "${SANDBOXED:-}" ]; then
         echo "run the tests with tests/run.sh: they must not touch the host's /etc" >&2
         return 1
     fi
     ALIASES=/etc/aliases
+    MAILNAME=/etc/mailname
     REPO="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
     MODULE="${MODULE:-$REPO/modules/init-postfix.sh}"
     export STUB_LOG="$BATS_TEST_TMPDIR/stub.log"
+    export PC_STATE="$BATS_TEST_TMPDIR/postconf"
+    mkdir -p "$PC_STATE"
     : > "$STUB_LOG"
     printf 'mailer-daemon: postmaster\n#root: nobody\n' > "$ALIASES"
+    rm -f "$MAILNAME"
     export PATH="$REPO/tests/stubs:$PATH"
-    unset ROOT_EMAIL WSL_DISTRO_NAME
+    unset ROOT_EMAIL WSL_DISTRO_NAME FAKE_HOST FAKE_POSTFIX_ACTIVE FAKE_POSTFIX_CHECK_FAIL
 }
 
 @test "sandbox: host configuration is not visible" {
@@ -32,6 +36,7 @@ setup() {
     [ "$status" -eq 1 ]
     [[ "$output" == *"WSL detected"* ]]
     ! grep -q systemctl "$STUB_LOG"
+    ! grep -q postconf "$STUB_LOG"
 }
 
 root_line() { grep '^root:' "$ALIASES"; }
@@ -57,6 +62,7 @@ root_line() { grep '^root:' "$ALIASES"; }
     done
     [ "$(cat "$ALIASES")" = "$(printf 'mailer-daemon: postmaster\n#root: nobody')" ]
     ! grep -q systemctl "$STUB_LOG"
+    ! grep -q postconf "$STUB_LOG"
 }
 
 @test "ROOT_EMAIL takes precedence over the hostname" {
@@ -79,6 +85,7 @@ root_line() { grep '^root:' "$ALIASES"; }
     done
     [ "$(cat "$ALIASES")" = "$(printf 'mailer-daemon: postmaster\n#root: nobody')" ]
     ! grep -q systemctl "$STUB_LOG"
+    ! grep -q postconf "$STUB_LOG"
 }
 
 @test "an empty ROOT_EMAIL falls back to the hostname" {
@@ -103,19 +110,130 @@ root_line() { grep '^root:' "$ALIASES"; }
 }
 
 @test "a second run with the same value changes nothing" {
-    ROOT_EMAIL=ops@bluestar.test run bash "$MODULE"
+    ROOT_EMAIL=ops@bluestar.test FAKE_POSTFIX_ACTIVE=1 run bash "$MODULE"
+    [ "$status" -eq 0 ]
     cp "$ALIASES" "$BATS_TEST_TMPDIR/before"
-    ROOT_EMAIL=ops@bluestar.test run bash "$MODULE"
+    : > "$STUB_LOG"
+    ROOT_EMAIL=ops@bluestar.test FAKE_POSTFIX_ACTIVE=1 run bash "$MODULE"
     [ "$status" -eq 0 ]
     cmp "$ALIASES" "$BATS_TEST_TMPDIR/before"
     [[ "$output" == *"already up to date"* ]]
+    ! grep -q '^postconf -e' "$STUB_LOG"
+    ! grep -q '^postfix check' "$STUB_LOG"
+    ! grep -q 'systemctl reload' "$STUB_LOG"
+    ! grep -q 'systemctl restart' "$STUB_LOG"
 }
 
 @test "enables postfix and rebuilds the aliases database" {
     ROOT_EMAIL=ops@bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
     grep -q 'systemctl enable postfix' "$STUB_LOG"
     grep -q 'systemctl start postfix' "$STUB_LOG"
     grep -q '^newaliases' "$STUB_LOG"
+}
+
+@test "repairs RHEL daemon_directory on Ubuntu and restarts when active" {
+    echo "/usr/lib/postfix/sbin" > "$PC_STATE/default_daemon_directory"
+    echo "/usr/libexec/postfix" > "$PC_STATE/daemon_directory"
+    FAKE_HOST=server1.bluestar.test FAKE_POSTFIX_ACTIVE=1 run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    grep -q '^postconf -e daemon_directory = /usr/lib/postfix/sbin$' "$STUB_LOG"
+    grep -q '^postfix check$' "$STUB_LOG"
+    grep -q '^systemctl restart postfix$' "$STUB_LOG"
+    ! grep -q '^systemctl reload postfix$' "$STUB_LOG"
+    [ "$(cat "$PC_STATE/daemon_directory")" = "/usr/lib/postfix/sbin" ]
+}
+
+@test "leaves matching RHEL daemon_directory untouched" {
+    echo "/usr/libexec/postfix" > "$PC_STATE/default_daemon_directory"
+    echo "/usr/libexec/postfix" > "$PC_STATE/daemon_directory"
+    echo "server1.bluestar.test" > "$PC_STATE/myhostname"
+    FAKE_HOST=server1.bluestar.test FAKE_POSTFIX_ACTIVE=1 run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    ! grep -q 'daemon_directory' "$STUB_LOG"
+    ! grep -q '^postfix check$' "$STUB_LOG"
+    ! grep -q '^systemctl restart postfix$' "$STUB_LOG"
+    ! grep -q '^systemctl reload postfix$' "$STUB_LOG"
+}
+
+@test "sets myhostname explicitly when unset and reloads when active" {
+    FAKE_HOST=server1.bluestar.test FAKE_POSTFIX_ACTIVE=1 run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    grep -q '^postconf -e myhostname = server1.bluestar.test$' "$STUB_LOG"
+    grep -q '^postfix check$' "$STUB_LOG"
+    grep -q '^systemctl reload postfix$' "$STUB_LOG"
+    ! grep -q 'mydestination' "$STUB_LOG"
+    [ "$(cat "$PC_STATE/myhostname")" = "server1.bluestar.test" ]
+}
+
+@test "replaces a short or stale myhostname with the FQDN" {
+    echo "ubuntu" > "$PC_STATE/myhostname"
+    FAKE_HOST=server1.bluestar.test FAKE_POSTFIX_ACTIVE=1 run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    grep -q '^postconf -e myhostname = server1.bluestar.test$' "$STUB_LOG"
+    [ "$(cat "$PC_STATE/myhostname")" = "server1.bluestar.test" ]
+}
+
+@test "prepends \$myhostname to mydestination when missing" {
+    echo 'localhost.$mydomain, localhost, localhost.localdomain' > "$PC_STATE/mydestination"
+    FAKE_HOST=server1.bluestar.test FAKE_POSTFIX_ACTIVE=1 run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    grep -q '^postconf -e mydestination = \$myhostname, localhost\.\$mydomain, localhost, localhost\.localdomain$' "$STUB_LOG"
+    [ "$(cat "$PC_STATE/mydestination")" = '$myhostname, localhost.$mydomain, localhost, localhost.localdomain' ]
+}
+
+@test "sets default mydestination when empty" {
+    : > "$PC_STATE/mydestination"
+    FAKE_HOST=server1.bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    [ "$(cat "$PC_STATE/mydestination")" = '$myhostname, localhost.$mydomain, localhost' ]
+}
+
+@test "updates /etc/mailname when myorigin is /etc/mailname" {
+    echo "/etc/mailname" > "$PC_STATE/myorigin"
+    echo "ubuntu" > "$MAILNAME"
+    FAKE_HOST=server1.bluestar.test FAKE_POSTFIX_ACTIVE=1 run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    [ "$(cat "$MAILNAME")" = "server1.bluestar.test" ]
+    grep -q '^postfix check$' "$STUB_LOG"
+    grep -q '^systemctl reload postfix$' "$STUB_LOG"
+}
+
+@test "does not create /etc/mailname when myorigin is not /etc/mailname" {
+    FAKE_HOST=server1.bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    [ ! -e "$MAILNAME" ]
+}
+
+@test "warns and skips myhostname when ROOT_EMAIL is set but hostname is not an FQDN" {
+    echo "oldhost" > "$PC_STATE/myhostname"
+    echo "/usr/lib/postfix/sbin" > "$PC_STATE/default_daemon_directory"
+    echo "/usr/libexec/postfix" > "$PC_STATE/daemon_directory"
+    ROOT_EMAIL=ops@bluestar.test FAKE_HOST=shortbox run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"WARNING: hostname 'shortbox' is not a usable FQDN"* ]]
+    [ "$(cat "$PC_STATE/myhostname")" = "oldhost" ]
+    [ "$(cat "$PC_STATE/daemon_directory")" = "/usr/lib/postfix/sbin" ]
+    [ "$(root_line)" = "root: ops@bluestar.test" ]
+}
+
+@test "fails before reloading or starting when postfix check fails" {
+    FAKE_HOST=server1.bluestar.test FAKE_POSTFIX_CHECK_FAIL=1 run bash "$MODULE"
+    [ "$status" -eq 1 ]
+    grep -q '^postfix check$' "$STUB_LOG"
+    ! grep -q '^newaliases' "$STUB_LOG"
+    ! grep -q '^systemctl' "$STUB_LOG"
+}
+
+@test "exits 1 when postconf is missing" {
+    mkdir "$BATS_TEST_TMPDIR/nopostconf"
+    for c in bash grep cat mktemp awk cmp rm touch; do
+        ln -s "$(command -v "$c")" "$BATS_TEST_TMPDIR/nopostconf/$c"
+    done
+    ln -s "$REPO/tests/stubs/postfix" "$BATS_TEST_TMPDIR/nopostconf/postfix"
+    PATH="$BATS_TEST_TMPDIR/nopostconf" ROOT_EMAIL=ops@bluestar.test run bash "$MODULE"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"postconf not found"* ]]
 }
 
 @test "exits 254 when postfix is not installed" {

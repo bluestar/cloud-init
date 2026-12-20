@@ -1,3 +1,7 @@
 #!/bin/bash
-# test stub: record the call instead of acting
+# test stub: record the call instead of acting; `is-active` reflects FAKE_POSTFIX_ACTIVE
+if [ "${1:-}" = "is-active" ]; then
+    [ "${FAKE_POSTFIX_ACTIVE:-0}" = "1" ]
+    exit $?
+fi
 echo "systemctl $*" >> "${STUB_LOG:?}"
