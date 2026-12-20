@@ -1,9 +1,19 @@
 #!/bin/bash
-# test stub: `ip -4|-6 route get X` answers from FAKE_IP4 / FAKE_IP6; unset
-# means no route
+# test stub:
+#   `ip -4|-6 route get X` answers from FAKE_IP4 / FAKE_IP6 (unset means no
+#   route); the interface is FAKE_DEV6 (default eth0)
+#   `ip -6 -o addr show [dev D] scope global` prints FAKE_ADDRS6, one
+#   "address/prefix[ flags]" per line, all on FAKE_DEV6
+if [ "$1" = -6 ] && [ "${2:-}" = -o ] && [ "${3:-}" = addr ]; then
+    while read -r a flags; do
+        [ -n "$a" ] || continue
+        echo "2: ${FAKE_DEV6:-eth0}    inet6 ${a} scope global ${flags}"
+    done <<< "${FAKE_ADDRS6:-}"
+    exit 0
+fi
 case "$1" in
     -4) addr="${FAKE_IP4:-}" ;;
     -6) addr="${FAKE_IP6:-}" ;;
 esac
 [ -n "$addr" ] || { echo "RTNETLINK answers: Network is unreachable" >&2; exit 2; }
-echo "$3 via 10.0.0.1 dev eth0 src $addr uid 0"
+echo "$3 via 10.0.0.1 dev ${FAKE_DEV6:-eth0} src $addr uid 0"

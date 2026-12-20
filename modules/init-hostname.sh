@@ -6,8 +6,13 @@
 # static hostname when that already contains a dot. Without either, the
 # module is skipped (exit 254): a domain is never guessed.
 #
+# The IPv6 address for /etc/hosts is the host's inbound one, see pick_ipv6:
+# HOST_IPV6 override, else the address the FQDN's AAAA record points to, else
+# the best global address on the default-route interface (/126 and /127 link
+# addresses are discounted, not dropped), else the outbound source address.
+#
 # Exit codes: 0 applied or already correct, 254 nothing to apply (no FQDN, or
-# no systemd hostnamectl), 1 invalid FQDN or failure.
+# no systemd hostnamectl), 1 invalid FQDN or HOST_IPV6, or failure.
 
 set -euo pipefail
 
@@ -53,6 +58,68 @@ for name in $reserved; do
         exit 1
     fi
 done
+
+# --- IPv6 helpers -------------------------------------------------------------
+# primary source addresses from the routing table; private addresses (NAT) are
+# fine. IPv6 is optional.
+route_src() {
+    ip "$1" route get "$2" 2> /dev/null | sed -n 's/.* src \([^ ]*\).*/\1/p' | head -n 1
+}
+# global (or ULA) unicast only: no unspecified, loopback, link-local,
+# multicast or IPv4-mapped address
+valid_global6() {
+    local a="${1,,}"
+    case "$a" in
+        "" | :: | ::1 | fe[89ab]* | ff* | ::ffff:*) return 1 ;;
+    esac
+    [[ "$a" =~ ^[0-9a-f:]+$ && "$a" == *:*:* ]]
+}
+# canonical spelling of an IPv6 literal (the resolver parses and prints it,
+# no lookup is made)
+canon6() {
+    local c
+    c="$(getent ahostsv6 "$1" 2> /dev/null | awk 'NR == 1 { print $1 }')" || true
+    echo "${c:-${1,,}}"
+}
+# usable global addresses as address/prefix lines, on one interface ($1) or on
+# all; tentative, deprecated, failed and privacy (temporary) ones are skipped
+local_addrs6() {
+    local a
+    {
+        if [ -n "${1:-}" ]; then
+            ip -6 -o addr show dev "$1" scope global
+        else
+            ip -6 -o addr show scope global
+        fi
+    } 2> /dev/null | awk '$0 !~ /tentative|deprecated|dadfailed|temporary/ { print $4 }' |
+        while read -r a; do
+            ! valid_global6 "${a%/*}" || echo "$a"
+        done || true
+}
+# AAAA records of a name, from DNS only: a line this module wrote to /etc/hosts
+# earlier must not confirm itself
+dns_aaaa() {
+    getent -s dns ahostsv6 "$1" 2> /dev/null | awk '$2 == "STREAM" { print $1 }' || true
+}
+
+# explicit override: it must be a usable global address that the host has, or
+# the module stops before it changes anything
+host_ipv6=""
+if [ -n "${HOST_IPV6:-}" ]; then
+    if [ ! -x "$(command -v ip)" ]; then
+        echo "ERROR: HOST_IPV6 is set but ip is not available to check it" >&2
+        exit 1
+    fi
+    if ! valid_global6 "$HOST_IPV6"; then
+        echo "ERROR: invalid HOST_IPV6 '${HOST_IPV6}': expected a global IPv6 address (no link-local, loopback or IPv4-mapped)" >&2
+        exit 1
+    fi
+    host_ipv6="$(canon6 "$HOST_IPV6")"
+    if ! local_addrs6 | awk -F/ -v a="$host_ipv6" '$1 == a { f = 1 } END { exit !f }'; then
+        echo "ERROR: HOST_IPV6 '${HOST_IPV6}' is not a usable global address of this host" >&2
+        exit 1
+    fi
+fi
 
 # --- hostname ---------------------------------------------------------------
 if [ "$current" != "$fqdn" ]; then
@@ -110,10 +177,69 @@ else
 fi
 
 # --- /etc/hosts -------------------------------------------------------------
-# primary source addresses from the routing table; private addresses (NAT) are
-# fine. IPv6 is optional.
-route_src() {
-    ip "$1" route get "$2" 2> /dev/null | sed -n 's/.* src \([^ ]*\).*/\1/p' | head -n 1
+# Picks the inbound IPv6 address into ip6. On hosts with a point-to-point link
+# network next to a routed prefix, the kernel's outbound source address is the
+# link one, so it is only the last resort. Order:
+#   1. HOST_IPV6, already validated above
+#   2. the local addresses the FQDN's AAAA record points to
+#   3. otherwise the global addresses of the default-route interface
+# Among the candidates of 2 or 3, addresses with a /126 or /127 prefix (link
+# networks) are discounted: used only when nothing else is left. If several
+# remain, the outbound source address wins when it is one of them, else the
+# first one, with a warning.
+#   4. the outbound source address (ip -6 route get)
+pick_ipv6() {
+    local route_ip6 iface pool="" dns a hit tier pref="" disc="" list n local_all
+    ip6=""
+    if [ -n "$host_ipv6" ]; then
+        ip6="$host_ipv6"
+        echo "using HOST_IPV6=${ip6} for /etc/hosts"
+        return 0
+    fi
+    route_ip6="$(route_src -6 2606:4700:4700::1111 || true)"
+    valid_global6 "$route_ip6" || route_ip6=""
+    iface="$(ip -6 route get 2606:4700:4700::1111 2> /dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1 || true)"
+
+    dns="$(dns_aaaa "$fqdn")"
+    if [ -n "$dns" ]; then
+        local_all="$(local_addrs6)"
+        while read -r a; do
+            hit="$(awk -F/ -v a="${a,,}" 'tolower($1) == a' <<< "$local_all")"
+            [ -z "$hit" ] || pool+="${hit}"$'\n'
+        done <<< "$dns"
+        [ -z "$pool" ] || echo "AAAA record of ${fqdn} matches: $(tr '\n' ' ' <<< "$pool")"
+    fi
+    if [ -z "$pool" ] && [ -n "$iface" ]; then
+        pool="$(local_addrs6 "$iface")"
+    fi
+    if [ -z "$(tr -d '[:space:]' <<< "$pool")" ]; then
+        ip6="$route_ip6"
+        [ -z "$ip6" ] || echo "using the outbound source address ${ip6} for /etc/hosts"
+        return 0
+    fi
+
+    while read -r a; do
+        [ -n "$a" ] || continue
+        if [ "${a#*/}" -ge 126 ]; then disc+="${a%/*}"$'\n'; else pref+="${a%/*}"$'\n'; fi
+    done <<< "$pool"
+    if [ -n "$pref" ]; then tier=routed list="$pref"; else tier="link (/126 or /127)" list="$disc"; fi
+    n="$(grep -c . <<< "$list")"
+    if [ "$n" -eq 1 ]; then
+        ip6="${list%$'\n'}"
+    elif grep -qixF -e "$route_ip6" <<< "$list" && [ -n "$route_ip6" ]; then
+        ip6="$route_ip6"
+    else
+        ip6="${list%%$'\n'*}"
+    fi
+    [ "$n" -eq 1 ] || echo "WARNING: ${n} ${tier} IPv6 addresses to choose from, using ${ip6}; set HOST_IPV6 to choose another" >&2
+    if [ -n "$pref" ] && [ -n "$disc" ]; then
+        echo "ignoring link-network address(es) $(tr '\n' ' ' <<< "$disc")in favour of ${ip6}"
+    fi
+    if [ "$tier" != routed ]; then
+        echo "using the link-network address ${ip6}: no routed address found${iface:+ on ${iface}}"
+    else
+        echo "using ${ip6} for /etc/hosts"
+    fi
 }
 # /etc/hosts may be a symlink; writing through it is fine when the target is a
 # regular, writable file on persistent storage. Otherwise the change would be
@@ -139,8 +265,7 @@ ip4=""
 ip6=""
 if [ -x "$(command -v ip)" ]; then
     ip4="$(route_src -4 1.1.1.1 || true)"
-    ip6="$(route_src -6 2606:4700:4700::1111 || true)"
-    case "$ip6" in fe80:* | ::1) ip6="" ;; esac
+    pick_ipv6
 fi
 if [ -z "$ip4" ] && [ -z "$ip6" ]; then
     echo "WARNING: no primary address found in the routing table, /etc/hosts left unchanged" >&2

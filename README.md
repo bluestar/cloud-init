@@ -95,6 +95,7 @@ configured with environment variables. All of them are optional:
 | Variable | Used by | Effect |
 | :--- | :--- | :--- |
 | `FQDN` | `init-hostname` | Fully qualified hostname to set (for example `newhost1.bluestar.cloud`). Without it, a hostname that is already fully qualified is kept, and the module is skipped otherwise; a domain is never guessed. |
+| `HOST_IPV6` | `init-hostname` | IPv6 address to put into `/etc/hosts`, for hosts whose inbound address differs from the outbound one, see [Hostname](#hostname). It must be a global address that the host has; otherwise the module exits 1 before changing anything. Without it the address is detected. |
 | `ROOT_EMAIL` | `init-postfix` | Address (or comma-separated list) that receives root's mail. Defaults to `support@<domain>` derived from the hostname, see [Root mail forwarding](#root-mail-forwarding). |
 | `IPGEOLOCATION_API_KEY` | `init-timezone` | `ipgeolocation.io` API key. Without it the module asks on the terminal (no echo) and is skipped when none is entered. |
 
@@ -110,7 +111,7 @@ export IPGEOLOCATION_API_KEY
 export FQDN=newhost1.bluestar.cloud
 export ROOT_EMAIL=ops@example.com        # optional
 curl -fsSL https://raw.githubusercontent.com/bluestar/cloud-init/main/cloud-boot.sh | sudo -E bash
-unset IPGEOLOCATION_API_KEY FQDN ROOT_EMAIL
+unset IPGEOLOCATION_API_KEY FQDN HOST_IPV6 ROOT_EMAIL
 ```
 
 As root, plain `| bash` is enough. `sudo -E` keeps the exported variables
@@ -244,8 +245,9 @@ minimal (in a container) for every pull request.
 - **Chassis**: `server` on bare metal, `vm` on virtual machines, set only when
   it differs. In a container it is left unchanged.
 - **`/etc/hosts`**: one `<ip> <fqdn> <short>` line for the primary IPv4 address
-  (`ip -4 route get 1.1.1.1`, `src` field) and one for the primary global IPv6
-  address when there is one. Private (NAT) addresses are fine. On all
+  (`ip -4 route get 1.1.1.1`, `src` field) and one for the host's inbound
+  global IPv6 address when there is one (see [IPv6 address](#ipv6-address)).
+  Private (NAT) addresses are fine. On all
   other lines, loopback ones included, the new and the previous FQDN and short
   names are removed (a line left without names is dropped, so Debian style
   `127.0.1.1` lines for the host disappear), while the address, other aliases
@@ -258,6 +260,37 @@ minimal (in a container) for every pull request.
   same `99-bluestar-hostname.cfg`.
 
 A second run changes nothing and exits 0.
+
+### IPv6 address
+
+The kernel's default source address (`ip -6 route get`) is the *outbound* one.
+Some providers configure a point-to-point link network (for example
+`2001:db8:0:306::2/126`, gateway `::1`) for outbound traffic next to a routed
+prefix (for example `2001:db8:307::a/48`) for `AAAA` records and inbound
+traffic. Writing the link address to `/etc/hosts` would be wrong, so the
+address is chosen in this order, the first rule that gives a result wins:
+
+1. **`HOST_IPV6`**, if set. It must be a global address of this host (not
+   link-local, loopback, multicast or IPv4-mapped); otherwise the module
+   exits 1 before it changes anything.
+2. **The `AAAA` record of the FQDN**: the host's own global addresses that
+   the record (read from DNS only, never from `/etc/hosts`) points to.
+3. **The global addresses of the default-route interface.** Tentative,
+   deprecated and privacy (temporary) addresses are skipped.
+4. **The outbound source address**, when there is no other candidate.
+
+Link-local (`fe80::/10`), loopback and other non-global addresses are never
+used. Among the candidates of rule 2 or 3, addresses with a `/126` or `/127`
+prefix (link networks) are deprioritised, not excluded: they are used only when
+no other candidate is left, so a host whose only IPv6 address is a `/126`
+still gets it. If several candidates of the same kind remain, the outbound
+source address is taken when it is one of them, otherwise the first one,
+and the module warns; set `HOST_IPV6` to choose explicitly. The module prints
+which rule picked the address.
+
+```bash
+sudo FQDN=newhost1.bluestar.cloud HOST_IPV6=2001:db8:307::a bash cloud-boot.sh
+```
 
 ## Hardware Check
 
