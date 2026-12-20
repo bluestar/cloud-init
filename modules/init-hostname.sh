@@ -68,8 +68,8 @@ manage_hosts_cloud=""
 if [ -d /etc/cloud ]; then
     # distribution cloud-init regenerates /etc/hosts from a template on every
     # boot when manage_etc_hosts is enabled (true or template)
-    if grep -rhE '^[[:space:]]*manage_etc_hosts:[[:space:]]*(true|template)' \
-        --exclude="$(basename "$cloud_cfg")" /etc/cloud/cloud.cfg /etc/cloud/cloud.cfg.d 2> /dev/null | grep -q .; then
+    if [ -n "$(grep -rhE '^[[:space:]]*manage_etc_hosts:[[:space:]]*(true|template)' \
+        --exclude="$(basename "$cloud_cfg")" /etc/cloud/cloud.cfg /etc/cloud/cloud.cfg.d 2> /dev/null || true)" ]; then
         manage_hosts_cloud=1
         echo "WARNING: cloud-init has manage_etc_hosts enabled and would regenerate /etc/hosts on boot; setting it to false in ${cloud_cfg}" >&2
     fi

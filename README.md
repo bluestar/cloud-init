@@ -33,7 +33,7 @@ The modules currently perform these tasks:
 | `modules/init-timezone.sh` | Uses `ipgeolocation.io` and `jq` to detect timezone by public IP and points `/etc/localtime` at the matching zoneinfo file. Requires an API key via the `IPGEOLOCATION_API_KEY` environment variable or an interactive prompt; without a key the module reports itself as skipped. |
 | `modules/init-hardware.sh` | On physical servers only (skipped on VMs and containers): installs and enables `smartmontools`, checks the SMART health of every disk, prints a table with warnings and writes `/opt/cloud-init/hardware.json` (see [Hardware check](#hardware-check)). |
 | `modules/init-access.sh` | Creates/configures the `mikhail` user, adds SSH authorized keys, creates user SSH keys, updates sudo access, and optionally restricts/allows SSH access from `oclondon5.bluestar.cloud`. |
-| `modules/init-postfix.sh` | Enables postfix when available, forwards root mail to the address from `ROOT_EMAIL` (default derived from the hostname, see [Root mail forwarding](#root-mail-forwarding)), and rebuilds aliases. |
+| `modules/init-postfix.sh` | Verifies Postfix `daemon_directory`, sets `myhostname` to the host FQDN (keeping `mydestination` and Debian's `/etc/mailname` in sync), forwards root mail to `ROOT_EMAIL` (default derived from the hostname, see [Root mail forwarding](#root-mail-forwarding)), rebuilds aliases, and enables/reloads Postfix. |
 
 There is also `test-email.sh`, which sends a test email to the local `root`
 mailbox using the `mail` command.
@@ -160,8 +160,11 @@ Review these before running the scripts on a production system:
   interpreter.
 - `init-hardware.sh` installs `smartmontools`, enables the `smartd` service and
   writes `/opt/cloud-init/hardware.json` (only on physical hardware).
-- `init-postfix.sh` rewrites (or adds) the `root:` alias in `/etc/aliases`; the
-  destination comes from `ROOT_EMAIL` or the hostname.
+- `init-postfix.sh` verifies `daemon_directory`, sets `myhostname` (and
+  ensures `$myhostname` is covered by `mydestination`) in `/etc/postfix/main.cf`,
+  updates `/etc/mailname` when `myorigin` points to it, and rewrites (or adds)
+  the `root:` alias in `/etc/aliases`; the destination comes from `ROOT_EMAIL`
+  or the hostname.
 
 Because the scripts are intentionally opinionated, they are best suited for
 hosts that are expected to match this operational profile.
@@ -195,6 +198,28 @@ The module prints whether the address came from the environment or the
 hostname, and the resulting `root:` line. Running it again with the same value
 leaves `/etc/aliases` unchanged.
 
+Before rebuilding aliases and starting or reloading Postfix, `init-postfix.sh`
+also verifies baseline `/etc/postfix/main.cf` settings with `postconf`:
+
+- **`daemon_directory`**: compared against Postfix's compiled-in default
+  (`postconf -d -h daemon_directory`, e.g. `/usr/lib/postfix/sbin` on
+  Debian/Ubuntu and `/usr/libexec/postfix` on RHEL-family hosts) and repaired if
+  mismatched.
+- **`myhostname` and `mydestination`**: when `uname -n` is a usable FQDN,
+  `myhostname` is explicitly set to it and `$myhostname` is prepended to
+  `mydestination` if the expanded `mydestination` does not already include the
+  FQDN. When `myorigin` is `/etc/mailname` (Debian/Ubuntu default),
+  `/etc/mailname` is updated to match. When `ROOT_EMAIL` is set explicitly on a
+  host whose hostname is not an FQDN, the module warns and leaves `myhostname`
+  and `mydestination` unchanged.
+- **Validation and reload**: when `main.cf` or `/etc/mailname` changed, the
+  module records the pending action in `/opt/cloud-init/postfix.pending`, runs
+  `postfix check`, and restarts Postfix (if `daemon_directory` changed) or
+  reloads it (otherwise) when already active, clearing the marker only after
+  Postfix succeeds so retries after a validation or reload failure still apply
+  the pending change. A second run with everything already applied makes no
+  changes.
+
 ## Email Test
 
 After postfix/mail tooling is installed, send a local test email:
@@ -213,7 +238,7 @@ The script sends:
 
 Unit tests for the modules live in `tests/` and use
 [bats](https://github.com/bats-core/bats-core). External commands (`postfix`,
-`systemctl`, `newaliases`, `uname -n`, `smartctl`, `systemd-detect-virt`, `dmesg`, `hostnamectl`, `ip`)
+`postconf`, `systemctl`, `newaliases`, `uname -n`, `smartctl`, `systemd-detect-virt`, `dmesg`, `hostnamectl`, `ip`)
 are replaced by stubs in `tests/stubs/`; `smartctl` answers with the JSON files in
 `tests/fixtures/`. `jq` must be installed.
 
