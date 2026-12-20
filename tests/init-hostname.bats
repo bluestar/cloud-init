@@ -218,6 +218,13 @@ ip6_count() { grep -c -E '^[0-9a-f]*:[0-9a-f:]* h1\.' /etc/hosts || true; }
     ip6_line $ROUTED
 }
 
+@test "a /128 host address is not discounted: it beats the outbound /126" {
+    FAKE_IP6=$LINK FAKE_ADDRS6=$(printf '%s\n' "$LINK/126" "$ROUTED/128") FQDN=h1.bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    ip6_line $ROUTED
+    ! grep -q "$LINK" /etc/hosts
+}
+
 @test "an only /126 address is discounted but still used" {
     FAKE_IP6=$LINK FAKE_ADDRS6=$LINK/126 FQDN=h1.bluestar.test run bash "$MODULE"
     [ "$status" -eq 0 ]

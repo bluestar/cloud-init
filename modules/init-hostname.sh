@@ -220,7 +220,7 @@ pick_ipv6() {
 
     while read -r a; do
         [ -n "$a" ] || continue
-        if [ "${a#*/}" -ge 126 ]; then disc+="${a%/*}"$'\n'; else pref+="${a%/*}"$'\n'; fi
+        if [ "${a#*/}" -eq 126 ] || [ "${a#*/}" -eq 127 ]; then disc+="${a%/*}"$'\n'; else pref+="${a%/*}"$'\n'; fi
     done <<< "$pool"
     if [ -n "$pref" ]; then tier=routed list="$pref"; else tier="link (/126 or /127)" list="$disc"; fi
     n="$(grep -c . <<< "$list")"
