@@ -1,0 +1,10 @@
+#!/bin/bash
+# test stub: `getent -s dns ahostsv6 NAME` answers from FAKE_AAAA (space
+# separated addresses; unset means no record). Without -s it parses a literal
+# like the real one (here: lowercased, which is enough for the tests).
+if [ "$1" = -s ]; then
+    for a in ${FAKE_AAAA:-}; do echo "$a STREAM $4"; done
+    [ -n "${FAKE_AAAA:-}" ] || exit 2
+    exit 0
+fi
+echo "${2,,} STREAM $2"

@@ -20,7 +20,7 @@ setup() {
     rm -rf /etc/cloud /etc/hosts /etc/hosts.bak
     printf '127.0.0.1 localhost\n::1 localhost ip6-localhost\n' > /etc/hosts
     export PATH="$REPO/tests/stubs:$PATH"
-    unset WSL_DISTRO_NAME FQDN FAKE_VIRT FAKE_IP6
+    unset WSL_DISTRO_NAME FQDN FAKE_VIRT FAKE_IP6 FAKE_ADDRS6 FAKE_AAAA FAKE_DEV6 HOST_IPV6
     export FAKE_IP4=10.0.0.5
     export FAKE_VIRT=kvm
 }
@@ -173,6 +173,108 @@ HOSTS
     printf '127.0.0.1 localhost\n' > /etc/hosts
     FAKE_IP6=fe80::1 FQDN=h1.bluestar.test run bash "$MODULE"
     ! grep -q fe80 /etc/hosts
+}
+
+# --- inbound IPv6 selection (issue #25) --------------------------------------
+# provider layout: outbound /126 transit link plus a routed /48 for inbound
+LINK=2001:db8:0:306::2
+ROUTED=2001:db8:307::a
+
+ip6_line() { grep -x "$1 h1.bluestar.test h1" /etc/hosts; }
+ip6_count() { grep -c -E '^[0-9a-f]*:[0-9a-f:]* h1\.' /etc/hosts || true; }
+
+@test "single global IPv6 is used as before" {
+    FAKE_IP6=2001:db8::5 FAKE_ADDRS6=2001:db8::5/64 FQDN=h1.bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    ip6_line 2001:db8::5
+    [ "$(ip6_count)" -eq 1 ]
+}
+
+@test "link /126 plus routed /48: the routed address is chosen without DNS" {
+    FAKE_IP6=$LINK FAKE_ADDRS6=$(printf '%s\n' "$LINK/126" "$ROUTED/48") FQDN=h1.bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    ip6_line $ROUTED
+    ! grep -q "$LINK" /etc/hosts
+    [[ "$output" == *"ignoring link-network"* ]]
+}
+
+@test "link /126 plus routed /48: an AAAA record that matches wins" {
+    FAKE_IP6=$LINK FAKE_ADDRS6=$(printf '%s\n' "$LINK/126" "$ROUTED/48") FAKE_AAAA=$ROUTED FQDN=h1.bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    ip6_line $ROUTED
+    [[ "$output" == *"AAAA record of h1.bluestar.test matches"* ]]
+}
+
+@test "an AAAA record that matches a /126 wins over a routed address" {
+    FAKE_IP6=$ROUTED FAKE_ADDRS6=$(printf '%s\n' "$LINK/126" "$ROUTED/48") FAKE_AAAA=$LINK FQDN=h1.bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    ip6_line $LINK
+    ! grep -q "$ROUTED" /etc/hosts
+}
+
+@test "an AAAA record that is not local is ignored" {
+    FAKE_IP6=$LINK FAKE_ADDRS6=$(printf '%s\n' "$LINK/126" "$ROUTED/48") FAKE_AAAA=2001:db8:ffff::1 FQDN=h1.bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    ip6_line $ROUTED
+}
+
+@test "a /128 host address is not discounted: it beats the outbound /126" {
+    FAKE_IP6=$LINK FAKE_ADDRS6=$(printf '%s\n' "$LINK/126" "$ROUTED/128") FQDN=h1.bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    ip6_line $ROUTED
+    ! grep -q "$LINK" /etc/hosts
+}
+
+@test "an only /126 address is discounted but still used" {
+    FAKE_IP6=$LINK FAKE_ADDRS6=$LINK/126 FQDN=h1.bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    ip6_line $LINK
+    [[ "$output" == *"no routed address found on eth0"* ]]
+}
+
+@test "an only /127 address is discounted but still used" {
+    FAKE_IP6=$LINK FAKE_ADDRS6=$LINK/127 FQDN=h1.bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    ip6_line $LINK
+}
+
+@test "two /126 addresses: the outbound source address wins, with a warning" {
+    FAKE_IP6=2001:db8:0:307::2 FAKE_ADDRS6=$(printf '%s\n' "$LINK/126" "2001:db8:0:307::2/126") FQDN=h1.bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    ip6_line 2001:db8:0:307::2
+    [ "$(ip6_count)" -eq 1 ]
+    [[ "$output" == *"WARNING: 2 link"* ]]
+}
+
+@test "tentative, deprecated and temporary addresses are not candidates" {
+    FAKE_IP6=$LINK FAKE_ADDRS6=$(printf '%s\n' "$LINK/126" "$ROUTED/48 tentative" "2001:db8:308::a/48 deprecated" "2001:db8:309::a/64 temporary") FQDN=h1.bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    ip6_line $LINK
+}
+
+@test "only link-local and loopback addresses: no IPv6 line" {
+    FAKE_IP6=fe80::1 FAKE_ADDRS6=$(printf '%s\n' "fe80::1/64" "::1/128") FQDN=h1.bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    [ "$(ip6_count)" -eq 0 ]
+    ! grep -q fe80 /etc/hosts
+}
+
+@test "HOST_IPV6 overrides everything, including a matching AAAA record" {
+    FAKE_IP6=$LINK FAKE_ADDRS6=$(printf '%s\n' "$LINK/126" "$ROUTED/48" "2001:db8:308::a/48") FAKE_AAAA=$ROUTED \
+        HOST_IPV6=2001:db8:308::a FQDN=h1.bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    ip6_line 2001:db8:308::a
+    [ "$(ip6_count)" -eq 1 ]
+}
+
+@test "HOST_IPV6 that is invalid or not local exits 1 before any change" {
+    for bad in fe80::1 ::1 :: ff02::1 ::ffff:10.0.0.1 not-an-ip 2001:db8::99 "2001:db8::5 x"; do
+        FAKE_IP6=$LINK FAKE_ADDRS6=$LINK/126 HOST_IPV6="$bad" FQDN=h1.bluestar.test run bash "$MODULE"
+        [ "$status" -eq 1 ]
+        [[ "$output" == *"HOST_IPV6"* ]]
+        [ "$(hostname_now)" = localhost ]
+        [ ! -e /etc/hosts.bak ]
+    done
 }
 
 @test "/etc/hosts is backed up once, before the first change" {
