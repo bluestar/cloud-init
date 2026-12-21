@@ -321,6 +321,17 @@ else
     fi
 fi
 
+# --- SELinux ----------------------------------------------------------------
+# files created above (the cloud.cfg.d drop-in, the hosts backup copy) are
+# new inodes, so they inherit a generic label instead of the policy one.
+# Restore their contexts on SELinux-enabled systems so restorecon reports
+# nothing. Without selinuxenabled or restorecon (e.g. Debian/Ubuntu) this
+# is a no-op.
+if command -v selinuxenabled > /dev/null 2>&1 && selinuxenabled && command -v restorecon > /dev/null 2>&1; then
+    [ -e "$cloud_cfg" ] && restorecon "$cloud_cfg"
+    [ -e /etc/hosts.bak ] && restorecon /etc/hosts.bak
+fi
+
 # --- result -----------------------------------------------------------------
 echo
 hostnamectl status || true

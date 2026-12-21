@@ -355,3 +355,34 @@ ip6_count() { grep -c -E '^[0-9a-f]*:[0-9a-f:]* h1\.' /etc/hosts || true; }
     FQDN=h1.bluestar.test PATH="$BATS_TEST_TMPDIR/bin" run /usr/bin/env bash "$MODULE"
     [ "$status" -eq 254 ]
 }
+
+# --- SELinux contexts (issue #30) -------------------------------------------
+# selinuxenabled/restorecon are absent by default; per-test stubs simulate an
+# SELinux-enabled host and a host with the tools but SELinux disabled.
+
+@test "SELinux enabled: restores contexts of the written files" {
+    mkdir -p "$BATS_TEST_TMPDIR/sebin"
+    printf '#!/bin/bash\nexit 0\n' > "$BATS_TEST_TMPDIR/sebin/selinuxenabled"
+    printf '#!/bin/bash\necho "restorecon $*" >> "${STUB_LOG:?}"\n' > "$BATS_TEST_TMPDIR/sebin/restorecon"
+    chmod +x "$BATS_TEST_TMPDIR/sebin"/*
+    mkdir -p /etc/cloud/cloud.cfg.d
+    PATH="$BATS_TEST_TMPDIR/sebin:$PATH" FQDN=h1.bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    [ -f "$CFG" ]
+    [ -f /etc/hosts.bak ]
+    grep -q "restorecon $CFG" "$STUB_LOG"
+    grep -q "restorecon /etc/hosts.bak" "$STUB_LOG"
+}
+
+@test "SELinux disabled: restorecon is not called" {
+    mkdir -p "$BATS_TEST_TMPDIR/sebin"
+    printf '#!/bin/bash\nexit 1\n' > "$BATS_TEST_TMPDIR/sebin/selinuxenabled"
+    printf '#!/bin/bash\necho "restorecon $*" >> "${STUB_LOG:?}"\n' > "$BATS_TEST_TMPDIR/sebin/restorecon"
+    chmod +x "$BATS_TEST_TMPDIR/sebin"/*
+    mkdir -p /etc/cloud/cloud.cfg.d
+    PATH="$BATS_TEST_TMPDIR/sebin:$PATH" FQDN=h1.bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    [ -f "$CFG" ]
+    [ -f /etc/hosts.bak ]
+    ! grep -q restorecon "$STUB_LOG"
+}
