@@ -1,0 +1,5 @@
+#!/bin/bash
+# test stub: record the call and create the directory (the last argument);
+# ownership is not applied since the sandbox has no postfix user
+echo "install $*" >> "${STUB_LOG:?}"
+mkdir -p "${!#}"

@@ -1,0 +1,3 @@
+#!/bin/bash
+# test stub: record the call instead of acting
+echo "restorecon $*" >> "${STUB_LOG:?}"

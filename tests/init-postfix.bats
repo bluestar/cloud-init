@@ -1,9 +1,11 @@
 #!/usr/bin/env bats
-# Tests for modules/init-postfix.sh. postfix, postconf, systemctl, newaliases
-# and `uname -n` are replaced by stubs from tests/stubs.
+# Tests for modules/init-postfix.sh. postfix, postconf, systemctl, newaliases,
+# install, selinuxenabled, restorecon and `uname -n` are replaced by stubs from
+# tests/stubs.
 
 # The tests must run inside the bwrap sandbox (tests/run.sh): the module
-# writes the real /etc/aliases and /etc/mailname, which there is an empty tmpfs.
+# writes the real /etc/aliases and /etc/mailname and creates directories in
+# /var, which there are empty tmpfs mounts.
 setup() {
     if [ -z "${SANDBOXED:-}" ]; then
         echo "run the tests with tests/run.sh: they must not touch the host's /etc" >&2
@@ -20,9 +22,13 @@ setup() {
     : > "$STUB_LOG"
     printf 'mailer-daemon: postmaster\n#root: nobody\n' > "$ALIASES"
     rm -f "$MAILNAME" "$PENDING"
+    rm -rf /var/lib/postfix /var/spool/postfix
     export PATH="$REPO/tests/stubs:$PATH"
-    unset ROOT_EMAIL WSL_DISTRO_NAME FAKE_HOST FAKE_POSTFIX_ACTIVE FAKE_POSTFIX_CHECK_FAIL FAKE_SYSTEMCTL_FAIL
+    unset ROOT_EMAIL WSL_DISTRO_NAME FAKE_HOST FAKE_POSTFIX_ACTIVE FAKE_POSTFIX_CHECK_FAIL FAKE_SYSTEMCTL_FAIL FAKE_SELINUX
 }
+
+# line number of the first stub log entry matching an ERE
+log_line() { grep -n -m1 -E "$1" "$STUB_LOG" | cut -d: -f1; }
 
 @test "sandbox: host configuration is not visible" {
     [ ! -e /etc/passwd ]
@@ -131,6 +137,58 @@ root_line() { grep '^root:' "$ALIASES"; }
     grep -q 'systemctl enable postfix' "$STUB_LOG"
     grep -q 'systemctl start postfix' "$STUB_LOG"
     grep -q '^newaliases' "$STUB_LOG"
+}
+
+@test "creates missing postfix directories with the packaged ownership" {
+    ROOT_EMAIL=ops@bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    grep -qx 'install -d -m 0700 -o postfix -g root /var/lib/postfix' "$STUB_LOG"
+    grep -qx 'install -d -m 0755 -o root -g root /var/spool/postfix' "$STUB_LOG"
+    [ "$(log_line '^install ')" -lt "$(log_line '^systemctl start')" ]
+}
+
+@test "leaves existing postfix directories alone" {
+    mkdir -p /var/lib/postfix /var/spool/postfix
+    ROOT_EMAIL=ops@bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    ! grep -q '^install' "$STUB_LOG"
+}
+
+@test "restores SELinux contexts after postfix check and before starting" {
+    FAKE_SELINUX=1 ROOT_EMAIL=ops@bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    grep -qx 'restorecon -Rv /var/lib/postfix /var/spool/postfix' "$STUB_LOG"
+    # postfix check (myhostname was unset) can create the directories itself
+    [ "$(log_line '^postfix check')" -lt "$(log_line '^restorecon')" ]
+    [ "$(log_line '^install ')" -lt "$(log_line '^restorecon')" ]
+    [ "$(log_line '^restorecon')" -lt "$(log_line '^systemctl start')" ]
+}
+
+@test "restores SELinux contexts before reloading an active postfix" {
+    FAKE_SELINUX=1 FAKE_POSTFIX_ACTIVE=1 ROOT_EMAIL=ops@bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    [ "$(log_line '^restorecon')" -lt "$(log_line '^systemctl reload')" ]
+}
+
+@test "skips restorecon when SELinux is disabled" {
+    ROOT_EMAIL=ops@bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    ! grep -q '^restorecon' "$STUB_LOG"
+}
+
+@test "skips restorecon when it is not installed" {
+    # stubs without restorecon, plus only the basic tools
+    mkdir "$BATS_TEST_TMPDIR/norestorecon"
+    for c in bash grep cat mktemp awk cmp rm touch dirname mkdir; do
+        ln -s "$(command -v "$c")" "$BATS_TEST_TMPDIR/norestorecon/$c"
+    done
+    for s in "$REPO"/tests/stubs/*; do
+        [ "$(basename "$s")" = restorecon ] || ln -s "$s" "$BATS_TEST_TMPDIR/norestorecon/"
+    done
+    FAKE_SELINUX=1 PATH="$BATS_TEST_TMPDIR/norestorecon" ROOT_EMAIL=ops@bluestar.test run bash "$MODULE"
+    [ "$status" -eq 0 ]
+    ! grep -q '^restorecon' "$STUB_LOG"
+    grep -q '^systemctl start postfix$' "$STUB_LOG"
 }
 
 @test "repairs RHEL daemon_directory on Ubuntu and restarts when active" {
