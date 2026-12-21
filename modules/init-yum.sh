@@ -18,6 +18,9 @@ elif [ -x "$(command -v yum)" ]; then
   # check-update exits 100 when updates are available
   yum -y check-update || true
   yum -y update
+  # init-access.sh needs sudo (sudo -u, /etc/sudoers.d), and minimal
+  # images can ship without it
+  yum -y install sudo
   yum -y install jq
   yum -y install bind-utils
   yum -y install telnet net-tools htop nload
