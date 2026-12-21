@@ -9,6 +9,9 @@ fi
 
 if [ -x "$(command -v zypper)" ]; then
   echo "init zypper module"
+  # init-access.sh needs sudo (sudo -u, /etc/sudoers.d), and minimal
+  # images can ship without it
+  zypper --non-interactive install sudo
   zypper --non-interactive install jq
 else
   echo "zypper not found, skipping zypper module"

@@ -13,6 +13,9 @@ if [ -x "$(command -v dnf)" ]; then
   # check-update exits 100 when updates are available
   dnf -y check-update || true
   dnf -y update
+  # init-access.sh needs sudo (sudo -u, /etc/sudoers.d), and minimal
+  # images can ship without it
+  dnf -y install sudo
   dnf -y install jq
   # the EL10 jq build prints "jq-" without a number, so fall back to the
   # package version; "jq-1.7.1" is reduced to "1.7.1"

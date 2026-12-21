@@ -15,6 +15,9 @@ if [ -x "$(command -v apt-get)" ]; then
   apt-get update
 
   apt-get -y install jq
+  # init-access.sh needs sudo (sudo -u, /etc/sudoers.d), and minimal
+  # images can ship without it
+  apt-get -y install sudo
   apt-get -y install traceroute lsof telnet net-tools dnsutils nmap wget htop nload
 
   # preseed postfix so its debconf prompts don't block the install;
