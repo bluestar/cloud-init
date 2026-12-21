@@ -1,0 +1,3 @@
+#!/bin/bash
+# test stub: SELinux is disabled unless FAKE_SELINUX=1
+[ "${FAKE_SELINUX:-0}" = "1" ]

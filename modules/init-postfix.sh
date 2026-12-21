@@ -14,6 +14,8 @@
 #   serverX.domain.tld -> support@domain.tld. When the hostname has no usable
 #   domain part and ROOT_EMAIL is unset, the module fails without changing
 #   anything.
+# - Creates /var/lib/postfix and /var/spool/postfix when missing and, on
+#   SELinux hosts, restores their contexts before the service is started.
 
 set -euo pipefail
 
@@ -220,6 +222,22 @@ fi
 grep '^root:' "$aliases"
 echo "reloading postfix aliases database"
 newaliases
+
+# --- data and queue directories ---------------------------------------------
+
+# The RHEL-family package lists /var/lib/postfix and /var/spool/postfix as
+# %ghost, so rpm neither creates nor labels them. When they are created from
+# this (unconfined) shell, e.g. by `postfix check` above, they inherit the
+# parent's SELinux type (var_lib_t) and postfix/master is denied creating
+# master.lock; the unit only relabels /var/spool/postfix/pid. Create them with
+# the packaged ownership and mode when missing and restore their contexts.
+[ -d /var/lib/postfix ] || install -d -m 0700 -o postfix -g root /var/lib/postfix
+[ -d /var/spool/postfix ] || install -d -m 0755 -o root -g root /var/spool/postfix
+if command -v selinuxenabled > /dev/null 2>&1 && selinuxenabled \
+    && command -v restorecon > /dev/null 2>&1; then
+    echo "restoring SELinux contexts of postfix directories"
+    restorecon -Rv /var/lib/postfix /var/spool/postfix
+fi
 
 # --- service ----------------------------------------------------------------
 
